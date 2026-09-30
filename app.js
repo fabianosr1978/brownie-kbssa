@@ -1316,7 +1316,101 @@ function renderAll() {
   renderCosts();
   renderDRE();
   renderPlanejamento();
+  renderRelatorioVendas();
 }
+
+const MESES_NOME = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+
+function renderRelatorioVendas() {
+  const anoSel = document.getElementById('relVendasAno');
+  const mesSel = document.getElementById('relVendasMes');
+  const cliSel = document.getElementById('relVendasCliente');
+  const tbody = document.querySelector('#relVendasTable tbody');
+  if (!anoSel || !tbody) return;
+
+  // Anos com vendas (mais recente primeiro)
+  const anos = [...new Set(state.sales.filter(s => s.date).map(s => s.date.substring(0, 4)))].sort().reverse();
+  if (!anos.length) anos.push(String(new Date().getFullYear()));
+  const anoAtual = anoSel.value;
+  anoSel.innerHTML = anos.map(a => `<option value="${a}">${a}</option>`).join('');
+  anoSel.value = anos.includes(anoAtual) ? anoAtual : anos[0];
+
+  // Clientes com vendas
+  const clientes = [...new Set(state.sales.map(s => s.client).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const cliAtual = cliSel.value;
+  cliSel.innerHTML = '<option value="">Todos os clientes</option>' + clientes.map(c => `<option value="${c}">${c}</option>`).join('');
+  cliSel.value = clientes.includes(cliAtual) ? cliAtual : '';
+
+  const ano = anoSel.value;
+  const mes = mesSel.value;
+  const cliente = cliSel.value;
+
+  const vendas = state.sales.filter(s => {
+    if (!s.date || s.date.substring(0, 4) !== ano) return false;
+    if (mes && parseInt(s.date.substring(5, 7), 10) !== parseInt(mes, 10)) return false;
+    if (cliente && s.client !== cliente) return false;
+    return true;
+  });
+
+  // Agrupa por cliente e mês
+  const grupos = {};
+  vendas.forEach(s => {
+    const nome = s.client || '(sem cliente)';
+    const m = parseInt(s.date.substring(5, 7), 10);
+    grupos[nome] = grupos[nome] || {};
+    grupos[nome][m] = grupos[nome][m] || { qtd: 0, total: 0 };
+    grupos[nome][m].qtd += Number(s.quantity) || 0;
+    grupos[nome][m].total += Number(s.total) || 0;
+  });
+
+  const filtroTxt = [
+    `Ano: ${ano}`,
+    `Mês: ${mes ? MESES_NOME[parseInt(mes, 10) - 1] : 'Todos'}`,
+    `Cliente: ${cliente || 'Todos'}`,
+  ].join('  |  ');
+  document.getElementById('relVendasFiltro').textContent = filtroTxt;
+
+  tbody.innerHTML = '';
+  const nomes = Object.keys(grupos).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  if (!nomes.length) {
+    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center">Nenhuma venda encontrada para o filtro selecionado.</td></tr>';
+    return;
+  }
+
+  let totalQtd = 0, totalValor = 0;
+  nomes.forEach(nome => {
+    const meses = Object.keys(grupos[nome]).map(Number).sort((a, b) => a - b);
+    let subQtd = 0, subValor = 0;
+    meses.forEach((m, i) => {
+      const g = grupos[nome][m];
+      subQtd += g.qtd;
+      subValor += g.total;
+      const row = document.createElement('tr');
+      row.innerHTML = `
+        <td>${i === 0 ? nome : ''}</td>
+        <td>${MESES_NOME[m - 1]}</td>
+        <td>${g.qtd}</td>
+        <td>${formatMoney(g.total)}</td>
+      `;
+      tbody.appendChild(row);
+    });
+    const sub = document.createElement('tr');
+    sub.className = 'rel-vendas-subtotal';
+    sub.innerHTML = `<td colspan="2">Subtotal ${nome}</td><td>${subQtd}</td><td>${formatMoney(subValor)}</td>`;
+    tbody.appendChild(sub);
+    totalQtd += subQtd;
+    totalValor += subValor;
+  });
+
+  const tot = document.createElement('tr');
+  tot.className = 'rel-vendas-total';
+  tot.innerHTML = `<td colspan="2">TOTAL GERAL</td><td>${totalQtd}</td><td>${formatMoney(totalValor)}</td>`;
+  tbody.appendChild(tot);
+}
+
+['relVendasAno', 'relVendasMes', 'relVendasCliente'].forEach(id => {
+  document.getElementById(id)?.addEventListener('change', renderRelatorioVendas);
+});
 
 async function addProduct(event) {
   event.preventDefault();
@@ -1806,6 +1900,9 @@ function initNavigation() {
 
       if (targetId === 'dashboard') {
         requestAnimationFrame(() => renderDashboard());
+      }
+      if (targetId === 'relatorioVendas') {
+        renderRelatorioVendas();
       }
       if (targetId === 'planejamento') {
         requestAnimationFrame(() => calcularPlanejamento());
@@ -2688,8 +2785,8 @@ async function handleLogout() {
 }
 
 function exportPDF(mode) {
-  const targetId = mode === 'dre' ? 'drePrintArea' : mode === 'compras' ? 'compras' : 'dashboard';
-  const orientation = mode === 'dre' ? 'portrait' : mode === 'compras' ? 'portrait' : 'landscape';
+  const targetId = mode === 'dre' ? 'drePrintArea' : mode === 'compras' ? 'compras' : mode === 'relatorioVendas' ? 'relatorioVendas' : 'dashboard';
+  const orientation = mode === 'dre' || mode === 'compras' || mode === 'relatorioVendas' ? 'portrait' : 'landscape';
   const target = document.getElementById(targetId);
   if (!target) return;
 
