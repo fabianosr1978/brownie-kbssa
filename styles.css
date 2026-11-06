@@ -1065,6 +1065,14 @@ tbody tr:hover { background: #fff8e6; }
 .chart-wrap-sm {
   height: 220px;
 }
+.chart-wrap-lg { height: 420px; }
+@media (max-width: 700px) { .chart-wrap-lg { height: 320px; } }
+.chart-chips { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 14px; }
+.chart-chip { background: #fffbea; border: 1px solid #f1e3a6; border-radius: 12px; padding: 8px 14px; display: flex; flex-direction: column; gap: 2px; }
+.chart-chip span { font-size: 11px; font-weight: 600; color: #8a7a5c; text-transform: uppercase; letter-spacing: .3px; }
+.chart-chip b { font-size: 15px; color: #1a1208; }
+.chart-chip.destaque { background: #1a1208; border-color: #1a1208; }
+.chart-chip.destaque span { color: #d9c98f; } .chart-chip.destaque b { color: #FFD900; }
 
 /* ── LEITOR DE CÓDIGO DE BARRAS ── */
 .barcode-section {

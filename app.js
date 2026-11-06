@@ -747,20 +747,74 @@ function drawSalesByMonthChart() {
   destroyChart('salesByMonth');
   const ctx = document.getElementById('salesByMonthChart');
   if (!ctx) return;
+
+  // resumo do ano acima do gráfico
+  const totRev = revenue.reduce((a,b)=>a+b,0), totQty = qty.reduce((a,b)=>a+b,0);
+  const mesesComVenda = revenue.filter(v=>v>0).length;
+  const melhor = revenue.indexOf(Math.max(...revenue));
+  const resumo = document.getElementById('salesByMonthSummary');
+  if (resumo) resumo.innerHTML = totRev ? `
+    <div class="chart-chip"><span>Receita no ano</span><b>${formatMoney(totRev)}</b></div>
+    <div class="chart-chip"><span>Unidades</span><b>${totQty.toLocaleString('pt-BR')} un.</b></div>
+    <div class="chart-chip"><span>Ticket médio por unidade</span><b>${formatMoney(totQty ? totRev/totQty : 0)}</b></div>
+    <div class="chart-chip"><span>Média por mês com venda</span><b>${formatMoney(mesesComVenda ? totRev/mesesComVenda : 0)}</b></div>
+    <div class="chart-chip destaque"><span>Melhor mês</span><b>${MONTHS_SHORT[melhor]} · ${formatMoney(revenue[melhor])}</b></div>` : '';
+
+  const c2d = ctx.getContext('2d');
+  const gradBar = c2d.createLinearGradient(0, 0, 0, 420);
+  gradBar.addColorStop(0, '#FFD900'); gradBar.addColorStop(1, '#F2A900');
+  const maxRev = Math.max(...revenue, 1), maxQty = Math.max(...qty, 1);
+  const curto = (v) => v >= 1000 ? 'R$ ' + (v/1000).toLocaleString('pt-BR', { maximumFractionDigits:1 }) + 'k' : 'R$ ' + Math.round(v).toLocaleString('pt-BR');
+
+  // escreve os valores no gráfico: receita em cima de cada barra e quantidade em cima de cada ponto
+  const rotulos = {
+    id: 'rotulosVendasMes',
+    afterDatasetsDraw(chart) {
+      const g = chart.ctx; g.save(); g.textAlign = 'center';
+      chart.getDatasetMeta(0).data.forEach((bar, k) => {
+        if (!revenue[k]) return;
+        const alta = bar.base - bar.y > 30;   // barra alta: valor dentro do topo; baixa: logo acima
+        g.font = '800 12px Inter, system-ui, sans-serif'; g.fillStyle = alta ? '#1a1208' : '#7a5a00';
+        g.fillText(curto(revenue[k]), bar.x, alta ? bar.y + 19 : bar.y - 7);
+      });
+      chart.getDatasetMeta(1).data.forEach((pt, k) => {
+        if (!qty[k]) return;
+        const txt = qty[k].toLocaleString('pt-BR') + ' un.';
+        g.font = '700 11px Inter, system-ui, sans-serif';
+        const w = g.measureText(txt).width + 12, x = pt.x, y = pt.y - 22;
+        g.fillStyle = '#1a1208'; g.beginPath();
+        if (g.roundRect) g.roundRect(x - w/2, y - 9, w, 18, 9); else g.rect(x - w/2, y - 9, w, 18);
+        g.fill(); g.fillStyle = '#FFD900'; g.textBaseline = 'middle'; g.fillText(txt, x, y); g.textBaseline = 'alphabetic';
+      });
+      g.restore();
+    }
+  };
+
   chartInstances['salesByMonth'] = new Chart(ctx, {
     data: {
       labels: MONTHS_SHORT,
       datasets: [
-        { type:'bar', label:'Receita (R$)', data:revenue, backgroundColor:'#FFD900', borderColor:'#e6c300', borderWidth:1, yAxisID:'yR', order:2 },
-        { type:'line', label:'Quantidade', data:qty, borderColor:'#1a1208', backgroundColor:'#1a1208', pointBackgroundColor:'#1a1208', pointRadius:4, tension:0.3, yAxisID:'yQ', order:1 }
+        { type:'bar', label:'Receita (R$)', data:revenue, backgroundColor:gradBar, hoverBackgroundColor:'#F2A900', borderRadius:10, borderSkipped:false, maxBarThickness:46, yAxisID:'yR', order:2 },
+        { type:'line', label:'Quantidade (un.)', data:qty.map(v=>v||null), borderColor:'#1a1208', backgroundColor:'#1a1208', fill:false, borderWidth:3,
+          pointBackgroundColor:'#FFD900', pointBorderColor:'#1a1208', pointBorderWidth:2.5, pointRadius:6, pointHoverRadius:8, tension:0.4, spanGaps:true, yAxisID:'yQ', order:1 }
       ]
     },
+    plugins: [rotulos],
     options: {
-      responsive:true, interaction:{mode:'index',intersect:false},
-      plugins:{ legend:{position:'top'}, tooltip:{ callbacks:{ label:(c)=> c.datasetIndex===0 ? ' Receita: '+formatMoney(c.raw) : ' Qtd: '+c.raw }}},
+      responsive:true, maintainAspectRatio:false, interaction:{mode:'index',intersect:false},
+      layout:{ padding:{ top:34, right:6, left:2 } },
+      plugins:{
+        legend:{ position:'top', align:'end', labels:{ usePointStyle:true, pointStyle:'circle', boxWidth:8, boxHeight:8, padding:16, font:{ size:12, weight:'600' } } },
+        tooltip:{ backgroundColor:'#1a1208', titleColor:'#FFD900', bodyColor:'#fff', padding:12, cornerRadius:10, displayColors:false,
+          callbacks:{ label:(c)=> c.datasetIndex===0 ? 'Receita: '+formatMoney(c.raw||0) : 'Quantidade: '+(c.raw||0)+' un.' } }
+      },
       scales:{
-        yR:{ type:'linear', position:'left', grid:{color:'#e8dfc8'}, ticks:{callback:v=>'R$ '+(v>=1000?(v/1000).toFixed(1)+'k':v.toFixed(0))} },
-        yQ:{ type:'linear', position:'right', grid:{drawOnChartArea:false}, ticks:{callback:v=>v+' un.'} }
+        x:{ grid:{ display:false }, border:{ display:false }, ticks:{ font:{ size:12, weight:'600' }, color:'#6b5d45' } },
+        // barras na metade de baixo e linha na metade de cima, para os valores não se encostarem
+        yR:{ type:'linear', position:'left', beginAtZero:true, suggestedMax:maxRev*1.9, border:{ display:false }, grid:{ color:'rgba(26,18,8,0.07)', drawTicks:false },
+          ticks:{ padding:8, color:'#8a7a5c', callback:v=>curto(v) } },
+        yQ:{ type:'linear', position:'right', display:false, min:-maxQty*1.25, max:maxQty*1.2, border:{ display:false }, grid:{ drawOnChartArea:false, drawTicks:false },
+          ticks:{ padding:8, color:'#8a7a5c', precision:0, callback:v=> v<0 ? '' : v+' un.' } }
       }
     }
   });
