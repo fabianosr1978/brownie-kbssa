@@ -412,6 +412,17 @@ button, input, select { font: inherit; }
 
 .form-actions { align-self: end; }
 
+/* Lista com busca (cliente / produto nas vendas) */
+.busca-sel { position: relative; }
+.busca-sel select { position: absolute; left: 0; bottom: 0; width: 100%; height: 1px; opacity: 0; pointer-events: none; }
+.busca-sel-lista { display: none; position: absolute; z-index: 50; left: 0; right: 0; top: calc(100% + 4px); max-height: 260px; overflow-y: auto;
+  background: #fff; border: 1.5px solid var(--border); border-radius: 12px; box-shadow: 0 10px 28px rgba(26,18,8,0.14); padding: 4px; }
+.busca-sel-lista.aberta { display: block; }
+.busca-sel-item { padding: 9px 12px; border-radius: 8px; cursor: pointer; font-size: 0.9rem; }
+.busca-sel-item:hover, .busca-sel-item.ativo { background: #fff6c2; }
+.busca-sel-item.escolhido { font-weight: 700; }
+.busca-sel-vazio { padding: 9px 12px; color: var(--muted); font-size: 0.85rem; }
+
 /* Botões */
 .btn-primary {
   border: none;

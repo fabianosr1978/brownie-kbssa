@@ -453,6 +453,69 @@ function renderSales() {
   });
 }
 
+// ── LISTA COM BUSCA ──
+// Transforma um <select> em campo onde se digita e a lista vai filtrando (sem acento, em qualquer parte do nome).
+// O <select> continua no formulário (escondido) guardando o valor, então o resto do sistema não muda.
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function tornarPesquisavel(select, placeholder) {
+  if (!select || select.dataset.pesquisavel) return;
+  select.dataset.pesquisavel = '1';
+  const caixa = document.createElement('div'); caixa.className = 'busca-sel';
+  select.parentNode.insertBefore(caixa, select); caixa.appendChild(select);
+  const input = document.createElement('input');
+  input.type = 'text'; input.autocomplete = 'off'; input.placeholder = placeholder || 'Digite para buscar';
+  const lista = document.createElement('div'); lista.className = 'busca-sel-lista';
+  caixa.insertBefore(input, select); caixa.appendChild(lista);
+  select.tabIndex = -1; select.setAttribute('aria-hidden', 'true');
+  let ativo = -1, visiveis = [];
+
+  const opcoes = () => [...select.options].filter(o => o.value !== '');
+  const textoAtual = () => { const o = select.options[select.selectedIndex]; return o && o.value !== '' ? o.text : ''; };
+  const sincronizar = () => { input.value = textoAtual(); };
+  const fechar = () => { lista.classList.remove('aberta'); ativo = -1; };
+  const desenhar = () => {
+    const q = semAcento(input.value.trim());
+    // ao abrir com um item já escolhido, mostra a lista toda
+    const todos = input.value === textoAtual();
+    visiveis = opcoes().filter(o => todos || !q || semAcento(o.text).includes(q));
+    lista.innerHTML = visiveis.length
+      ? visiveis.map((o, i) => `<div class="busca-sel-item${i === ativo ? ' ativo' : ''}${o.value === select.value ? ' escolhido' : ''}" data-i="${i}">${o.text.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</div>`).join('')
+      : '<div class="busca-sel-vazio">Nada encontrado</div>';
+    lista.classList.add('aberta');
+    const el = lista.querySelector('.ativo'); if (el) el.scrollIntoView({ block: 'nearest' });
+  };
+  const escolher = (o) => {
+    select.value = o ? o.value : '';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    sincronizar(); fechar();
+  };
+
+  input.addEventListener('focus', () => { input.select(); ativo = -1; desenhar(); });
+  input.addEventListener('input', () => { ativo = 0; desenhar(); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); ativo = Math.min(ativo + 1, visiveis.length - 1); desenhar(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); ativo = Math.max(ativo - 1, 0); desenhar(); }
+    else if (e.key === 'Enter') { if (lista.classList.contains('aberta')) { e.preventDefault(); if (visiveis[ativo]) escolher(visiveis[ativo]); else if (visiveis.length === 1) escolher(visiveis[0]); } }
+    else if (e.key === 'Escape') { sincronizar(); fechar(); }
+  });
+  lista.addEventListener('mousedown', (e) => {
+    e.preventDefault();   // não deixa o campo perder o foco antes do clique
+    const it = e.target.closest('.busca-sel-item'); if (it) escolher(visiveis[+it.dataset.i]);
+  });
+  input.addEventListener('blur', () => {
+    // digitou o nome exato e saiu do campo: escolhe; senão volta para o que estava escolhido
+    const q = semAcento(input.value.trim()), exato = q && opcoes().find(o => semAcento(o.text) === q);
+    if (exato && exato.value !== select.value) escolher(exato); else if (!q) escolher(null); else { sincronizar(); fechar(); }
+  });
+
+  // o sistema muda o valor por código (editar venda, limpar formulário, recarregar a lista): o campo acompanha
+  const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+  Object.defineProperty(select, 'value', { get() { return desc.get.call(this); }, set(v) { desc.set.call(this, v); sincronizar(); } });
+  new MutationObserver(sincronizar).observe(select, { childList: true });
+  select.form?.addEventListener('reset', () => setTimeout(sincronizar, 0));
+  sincronizar();
+}
+
 function startSaleEdit(saleId) {
   const sale = state.sales.find(s => s.id === saleId);
   if (!sale) return;
@@ -3080,6 +3143,8 @@ async function initialize() {
 
 (async () => {
   supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  tornarPesquisavel(elements.saleClient, 'Digite o nome do cliente');
+  tornarPesquisavel(elements.saleProduct, 'Digite o nome do produto');
   document.getElementById('loginForm').addEventListener('submit', handleLogin);
   document.getElementById('logoutBtn').addEventListener('click', handleLogout);
   document.getElementById('refreshDataBtn').addEventListener('click', refreshData);
