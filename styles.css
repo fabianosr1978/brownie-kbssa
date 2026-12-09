@@ -509,6 +509,11 @@ button, input, select { font: inherit; }
 .recipe-card h3 { margin-top: 0; font-size: 1rem; }
 
 .fx-oculto, .fx-so-recheio .fx-venda, .fx-so-recheio [data-bloco="recheio"], .fx-so-recheio [data-bloco="embalagem"] { display: none !important; }
+.fx-so-recheio:not(.fx-so-fornada) .fx-padrao, #recipeIngredients:not(.fx-so-fornada) .fx-cortes { display: none; }
+#cortesTable { min-width: 900px; }
+#cortesTable th, #cortesTable td { padding: 8px 6px; }
+#cortesTable td small { color: var(--muted); }
+.fx-preco-venda { width: 84px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.85rem; background: #fff; }
 .fx-vazio { margin: 14px 0 4px; color: var(--muted); font-size: 0.88rem; }
 .fx-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 16px; }
 .fx-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }

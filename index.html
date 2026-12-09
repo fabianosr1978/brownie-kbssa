@@ -8,7 +8,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>Brownie do KBBSA - Sistema de Controle</title>
-  <link rel="stylesheet" href="styles.css?v=25" />
+  <link rel="stylesheet" href="styles.css?v=26" />
 </head>
 <body>
 
@@ -87,6 +87,7 @@
                   <option value="venda">Item de Venda</option>
                   <option value="insumo">Insumos</option>
                   <option value="recheio">Recheio produzido</option>
+                  <option value="fornada">Massa base (fornada)</option>
                 </select>
               </div>
               <div>
@@ -231,8 +232,9 @@
                 </div>
                 <div class="fx-acoes">
                   <button type="button" class="btn-secondary" data-add-grupo="massa">+ Adicionar item</button>
-                  <button type="button" class="btn-secondary fx-venda" id="addPadraoBtn">+ Insumos padrão</button>
+                  <button type="button" class="btn-secondary fx-padrao" id="addPadraoBtn">+ Insumos padrão</button>
                   <span id="fxFaltam" class="fx-aviso"></span>
+                  <span id="fxDobro" class="fx-aviso"></span>
                 </div>
               </div>
               <div class="fx-bloco" data-bloco="recheio">
@@ -267,7 +269,30 @@
               </div>
               <p class="fx-nota">Preço médio = total gasto ÷ quantidade comprada nos últimos 90 dias. Sem compra no período, vale a última compra; se nunca houve, o preço do cadastro.</p>
               <button type="submit" form="recipeForm" class="btn-primary">Salvar ficha técnica</button>
+              <div class="fx-bloco fx-cortes">
+                <div class="fx-cab"><div><h4>🔪 Cortes desta fornada</h4><small>Cada corte vira um produto de venda com ficha própria. Os valores usam a ficha salva.</small></div></div>
+                <div class="fx-parametros">
+                  <label>Pedaços por corte <input id="cortesLista" type="text" value="16, 25, 36, 49" style="width:150px" /></label>
+                  <label>Margem desejada (%) <input id="cortesMargem" type="number" min="0" max="99" step="any" value="50" /></label>
+                  <label>Taxas (%) <input id="cortesTaxas" type="number" min="0" max="99" step="any" placeholder="0" /></label>
+                  <button type="button" id="gerarCortesBtn" class="btn-primary">Gerar cortes</button>
+                </div>
+                <div class="fx-rolagem">
+                  <table id="cortesTable">
+                    <thead><tr><th>Produto</th><th>Pedaços</th><th>Custo/pedaço</th><th>Preço sugerido</th><th>Preço de venda</th><th>Lucro/pedaço</th><th>Venda da fornada</th><th>Lucro da fornada</th><th></th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+                <p class="fx-nota">Digite o preço de venda na tabela: ele é salvo na hora. Recheio e embalagem entram na ficha de cada corte.</p>
+              </div>
             </div>
+          </div>
+          <div class="list-card">
+            <div class="list-card-header"><h3>Fornadas</h3><button type="button" id="novaFornadaBtn" class="btn-secondary">+ Nova fornada</button></div>
+            <table id="fornadasTable">
+              <thead><tr><th>Fornada</th><th>Custo da fornada</th><th>Cortes</th><th>Ações</th></tr></thead>
+              <tbody></tbody>
+            </table>
           </div>
           <div class="list-card">
             <h3>Fichas técnicas cadastradas</h3>
@@ -969,7 +994,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <script src="app.js?v=25" defer></script>
+  <script src="app.js?v=26" defer></script>
 </body>
 </html>
 
