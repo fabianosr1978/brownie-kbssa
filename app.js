@@ -15,6 +15,12 @@ function productToDb(p) {
   } else if (recipe) {
     delete recipe.usarComoInsumo;
   }
+  if (p.recheioProduzido) {
+    recipe = recipe || {};
+    recipe.recheioProduzido = true;
+  } else if (recipe) {
+    delete recipe.recheioProduzido;
+  }
   if (p.weeklyGoal) {
     recipe = recipe || {};
     recipe.weeklyGoal = p.weeklyGoal;
@@ -50,6 +56,7 @@ function dbToProduct(row) {
     unitPrice: row.unit_price,
     recipe,
     usarComoInsumo,
+    recheioProduzido: rawRecipe?.recheioProduzido === true,
     weeklyGoal,
     barcode: row.barcode || undefined,
   };
@@ -63,7 +70,8 @@ async function loadProducts() {
 
 async function saveProductToDb(product) {
   const { error } = await supabaseClient.from('produtos').upsert(productToDb(product));
-  if (error) { console.error('Erro ao salvar produto:', error); alert('Erro ao salvar produto no banco de dados.'); }
+  if (error) { console.error('Erro ao salvar produto:', error); alert('Erro ao salvar produto no banco de dados.'); return false; }
+  return true;
 }
 
 async function deleteProductFromDb(id) {
@@ -172,16 +180,11 @@ const state = {
 };
 
 let currentProductEditId = null;
-let currentRecipeProductId = null;
 let currentSaleEditId = null;
 let currentPurchaseEditId = null;
 
 const elements = {
   recipeForm: document.getElementById('recipeForm'),
-  addIngredientRow: document.getElementById('addIngredientRow'),
-  recipeIngredientsTable: document.querySelector('#recipeIngredientsTable tbody'),
-  recipeTotalCost: document.getElementById('recipeTotalCost'),
-  recipeUnitCost: document.getElementById('recipeUnitCost'),
   recipeProduct: document.getElementById('recipeProduct'),
   loadBaseRecipeBtn: document.getElementById('loadBaseRecipeBtn'),
   recipeProductsTable: document.querySelector('#recipeProductsTable tbody'),
@@ -254,10 +257,10 @@ function updateProductOptions() {
     elements.purchaseProduct.appendChild(option);
   });
 
-  // Vendas: apenas itens de venda
+  // Vendas: apenas itens de venda (recheio produzido não é vendido)
   const currentSale = elements.saleProduct.value;
   elements.saleProduct.innerHTML = '<option value="">Selecione um produto</option>';
-  state.products.filter(p => p.type === 'venda').forEach(product => {
+  state.products.filter(ehVendavel).forEach(product => {
     const option = document.createElement('option');
     option.value = product.id;
     option.textContent = product.name;
@@ -279,45 +282,30 @@ function updateProductOptions() {
   updateIngredientSelects();
 }
 
-function updateIngredientSelects() {
-  document.querySelectorAll('.ingredient-name').forEach(select => {
-    const currentValue = select.value;
-    select.innerHTML = '<option value="">Selecione um insumo</option>';
-    state.products.forEach(product => {
-      if (product.type === 'insumo' || (product.type === 'venda' && product.usarComoInsumo)) {
-        const option = document.createElement('option');
-        option.value = product.name;
-        option.textContent = product.name + (product.usarComoInsumo && product.type === 'venda' ? ' (prod.)' : '');
-        select.appendChild(option);
-      }
-    });
-    select.value = currentValue;
-  });
-}
-
 function renderProducts() {
   elements.productsTable.innerHTML = '';
   state.products.forEach(product => {
     const row = document.createElement('tr');
-    const typeLabel = product.type === 'venda' ? 'Item de Venda' : product.type === 'insumo' ? 'Insumos' : '-';
-    const insumoBtn = product.type === 'venda'
+    const typeLabel = tipoLabel(product);
+    const custoFicha = custoUnitario(product);
+    const insumoBtn = product.type === 'venda' && !product.recheioProduzido
       ? `<button type="button" class="btn-secondary toggle-insumo-btn${product.usarComoInsumo ? ' btn-insumo-active' : ''}" data-id="${product.id}" title="Marcar como ingrediente disponível em fichas técnicas">${product.usarComoInsumo ? 'Insumo ✓' : 'Usar como Insumo'}</button>`
       : '';
     row.innerHTML = `
-      <td>${typeLabel}${product.usarComoInsumo ? ' <span class="badge-insumo">+Insumo</span>' : ''}</td>
+      <td>${typeLabel}${product.usarComoInsumo && !product.recheioProduzido ? ' <span class="badge-insumo">+Insumo</span>' : ''}</td>
       <td>${product.name}</td>
       <td>${product.supplier || '-'}</td>
       <td>${product.packageQty ?? '-'}</td>
       <td>${product.unit || '-'}</td>
-      <td>${formatMoney(product.unitPrice)}</td>
-      <td>${product.recipe?.unitCost != null ? `<span class="custo-ficha">${formatMoney(product.recipe.unitCost)}<small>/${product.unit||'un'}</small></span>` : '<span style="color:var(--muted);font-size:0.8rem">—</span>'}</td>
+      <td>${product.recheioProduzido ? '—' : formatMoney(product.unitPrice)}</td>
+      <td>${custoFicha != null ? `<span class="custo-ficha">${product.recheioProduzido ? precoPorMedida(custoFicha, product.unit) : `${formatMoney(custoFicha)}<small>/un</small>`}</span>` : '<span style="color:var(--muted);font-size:0.8rem">—</span>'}</td>
       <td>
         ${insumoBtn}
         <button type="button" class="btn-secondary edit-product-btn" data-id="${product.id}">Editar</button>
         <button type="button" class="btn-secondary delete-product-btn" data-id="${product.id}">Excluir</button>
       </td>
     `;
-    if (product.type === 'venda') {
+    if (insumoBtn) {
       row.querySelector('.toggle-insumo-btn').addEventListener('click', () => toggleProductAsInsumo(product.id));
     }
     row.querySelector('.edit-product-btn').addEventListener('click', () => startProductEdit(product.id));
@@ -331,42 +319,7 @@ async function toggleProductAsInsumo(id) {
   if (!product) return;
   product.usarComoInsumo = !product.usarComoInsumo;
   await saveProductToDb(product);
-  renderProducts();
-  updateIngredientSelects();
-}
-
-function renderRecipeProducts() {
-  elements.recipeProductsTable.innerHTML = '';
-  state.products.forEach(product => {
-    if (product.recipe) {
-      const row = document.createElement('tr');
-      const unitCost = product.recipe.unitCost || 0;
-      const margem = product.recipe.margemDesejada || 0;
-      const precoSugerido = (margem > 0 && margem < 100 && unitCost > 0) ? unitCost / (1 - margem / 100) : null;
-      const precoAtual = product.unitPrice || 0;
-      let comparacao = '';
-      if (precoSugerido && precoAtual > 0) {
-        if (precoAtual >= precoSugerido) {
-          comparacao = `<span class="badge-ok" title="Preço acima do sugerido">✓</span>`;
-        } else {
-          comparacao = `<span class="precif-badge-baixo" title="Preço abaixo do sugerido">⚠</span>`;
-        }
-      }
-      row.innerHTML = `
-        <td>${product.name}</td>
-        <td>${formatMoney(unitCost)}</td>
-        <td>${margem > 0 ? margem + '%' : '<span style="color:var(--muted)">—</span>'}</td>
-        <td>${precoSugerido ? formatMoney(precoSugerido) : '<span style="color:var(--muted)">—</span>'}</td>
-        <td>${precoAtual > 0 ? formatMoney(precoAtual) : '<span style="color:var(--muted)">—</span>'} ${comparacao}</td>
-        <td><button type="button" class="btn-secondary edit-recipe-btn" data-id="${product.id}">Editar</button></td>
-      `;
-      row.querySelector('.edit-recipe-btn').addEventListener('click', () => {
-        populateRecipeForm(product);
-        document.getElementById('fichaPanel').scrollIntoView({ behavior: 'smooth' });
-      });
-      elements.recipeProductsTable.appendChild(row);
-    }
-  });
+  renderAll();
 }
 
 async function deleteProduct(id) {
@@ -983,8 +936,7 @@ function drawDreByMonthChart() {
     if (!s.date || parseInt(s.date.substring(0,4)) !== year) return;
     const m = parseInt(s.date.substring(5,7))-1;
     receita[m] += s.total||0;
-    const p = state.products.find(p=>p.id===s.productId);
-    if (p?.recipe?.unitCost) cmvArr[m] += p.recipe.unitCost * s.quantity;
+    cmvArr[m] += custoDaVenda(s);
   });
   state.costs.forEach(c => {
     if (c.year !== year) return;
@@ -1242,7 +1194,7 @@ function updatePontoEquilibrio(year, month, totalSales, cmvTotal, costsF) {
     const allSales = state.sales.filter(s => s.date && parseInt(s.date.substring(0,4)) === year);
     const allRev = allSales.reduce((s, v) => s + (v.total||0), 0);
     let allCmv = 0;
-    allSales.forEach(s => { const p = state.products.find(pr => pr.id === s.productId); if (p?.recipe?.unitCost) allCmv += p.recipe.unitCost * s.quantity; });
+    allSales.forEach(s => { allCmv += custoDaVenda(s); });
     marginPct = allRev > 0 ? Math.max(0, (allRev - allCmv) / allRev) : 0;
   }
 
@@ -1308,7 +1260,7 @@ function renderDashboard() {
 
   const costsF = state.costs.filter(c => c.year===year && (month===0||c.month===month));
   let cmvAuto = 0;
-  filtered.forEach(s => { const p=state.products.find(pr=>pr.id===s.productId); if (p?.recipe?.unitCost) cmvAuto+=p.recipe.unitCost*s.quantity; });
+  filtered.forEach(s => { cmvAuto += custoDaVenda(s); });
   const sumCat    = cat => costsF.filter(c=>c.category===cat).reduce((s,c)=>s+c.value,0);
   const cmvTotal  = cmvAuto + sumCat('cmv');
   const resultado = totalSales - cmvTotal - sumCat('fixo') - sumCat('variavel') - sumCat('tributos') - sumCat('prolabore');
@@ -1419,6 +1371,7 @@ async function deleteClient(id) {
 }
 
 function renderAll() {
+  cacheCusto = new Map();
   renderProducts();
   renderRecipeProducts();
   renderPurchases();
@@ -1429,6 +1382,7 @@ function renderAll() {
   renderDashboard();
   renderPlanoVenda();
   updateProductOptions();
+  updateRecipeTotals();
   updateClientOptions();
   renderCosts();
   renderDRE();
@@ -1532,7 +1486,9 @@ function renderRelatorioVendas() {
 async function addProduct(event) {
   event.preventDefault();
   const productId = elements.productId.value || currentProductEditId;
-  const productType = document.getElementById('productType').value;
+  const tipoEscolhido = document.getElementById('productType').value;
+  const recheio = tipoEscolhido === 'recheio';
+  const productType = recheio ? 'venda' : tipoEscolhido;
   const productName = document.getElementById('productName').value.trim();
   const supplier = document.getElementById('productSupplier').value.trim();
   const packageQty = Number(document.getElementById('productPackageQty').value);
@@ -1540,12 +1496,19 @@ async function addProduct(event) {
   const unitPrice = Number(document.getElementById('productUnitPrice').value);
   const barcode = (document.getElementById('productBarcode')?.value || '').trim() || undefined;
 
-  if (!productType || !productName || !supplier || !packageQty || !unit || !unitPrice) return;
+  if (!productType || !productName || !unit) return;
+  if (!recheio && (!supplier || !packageQty || !unitPrice)) return;
 
   if (productId) {
     const product = state.products.find(p => p.id === productId);
-    if (product) {
+    if (product && recheio) {
+      marcarRecheio(product);
+      product.name = productName;
+      product.unit = unit;
+      await saveProductToDb(product);
+    } else if (product) {
       product.type = productType;
+      product.recheioProduzido = false;
       product.name = productName;
       product.supplier = supplier;
       product.packageQty = packageQty;
@@ -1559,11 +1522,12 @@ async function addProduct(event) {
       id: crypto.randomUUID(),
       type: productType,
       name: productName,
-      supplier,
-      packageQty,
+      supplier: recheio ? 'Produção própria' : supplier,
+      packageQty: recheio ? 1 : packageQty,
       unit,
-      unitPrice,
+      unitPrice: recheio ? 0 : unitPrice,
       barcode,
+      ...(recheio ? { recheioProduzido: true, usarComoInsumo: true } : {}),
     };
     state.products.push(newProduct);
     await saveProductToDb(newProduct);
@@ -1577,7 +1541,8 @@ function startProductEdit(productId) {
   if (!product) return;
   currentProductEditId = product.id;
   elements.productId.value = product.id;
-  document.getElementById('productType').value = product.type || '';
+  document.getElementById('productType').value = product.recheioProduzido ? 'recheio' : product.type || '';
+  ajustarFormProduto();
   document.getElementById('productName').value = product.name;
   document.getElementById('productSupplier').value = product.supplier;
   document.getElementById('productPackageQty').value = product.packageQty || '';
@@ -1592,270 +1557,534 @@ function resetProductForm() {
   currentProductEditId = null;
   elements.productId.value = '';
   elements.productForm.reset();
+  ajustarFormProduto();
   document.querySelector('#productForm .btn-primary').textContent = 'Salvar produto';
 }
 
-function createIngredientRow() {
-  const row = document.createElement('tr');
-  row.innerHTML = `
-    <td>
-      <select class="ingredient-name" required>
-        <option value="">Selecione um produto</option>
-      </select>
-    </td>
-    <td><input class="ingredient-brand" type="text" placeholder="Marca / embalagem" /></td>
-    <td><input class="ingredient-package-price" type="number" step="0.01" min="0" placeholder="R$" /></td>
-    <td><input class="ingredient-package-qty" type="number" step="0.01" min="0" placeholder="Qtd" /></td>
-    <td><input class="ingredient-recipe-qty" type="number" step="0.01" min="0" placeholder="Uso" /></td>
-    <td><input class="ingredient-cost" type="number" step="0.01" readonly /></td>
-    <td><button type="button" class="btn-secondary remove-ingredient-row">Remover</button></td>
-  `;
+// ── FICHA TÉCNICA: PREÇO MÉDIO E CUSTO ────────────────────
+// O custo é sempre recalculado a partir das compras; o valor gravado na ficha é só uma referência.
+const DIAS_PRECO_MEDIO = 90;
+const LIMITE_DIFERENCA = 3; // preço 3x maior ou menor que a referência é tratado como erro de lançamento
+const RECHEIOS_PRODUZIDOS = ['Creme Branco', 'Creme de Chocolate', 'Creme de Ovomaltine', 'Brigadeiro Preto', 'Brigadeiro Branco', 'Ninho', 'Oreo'];
+const RECHEIOS_COMPRADOS = ['Doce de Leite', 'Kitkat', 'Nutella', 'Galak'];
+const INSUMOS_PADRAO = [
+  { nome: 'Açúcar', re: /\bacucar\b/ },
+  { nome: 'Ovos', re: /\bovos?\b/ },
+  { nome: 'Achocolatado', re: /\bachocolatado\b/ },
+  { nome: 'Manteiga', re: /\bmanteiga\b/ },
+  { nome: 'Chocolate 50% cacau', re: /\bcacau\b|chocolate.*50/ },
+  { nome: 'Trigo', re: /\btrigo\b/ },
+];
+const GRUPOS_FICHA = ['massa', 'recheio', 'embalagem'];
+let cacheCusto = new Map();
 
-  const select = row.querySelector('.ingredient-name');
-  populateIngredientOptions(row);
-  select.addEventListener('change', () => {
-    const product = state.products.find(p => p.name === select.value);
-    if (product) {
-      row.querySelector('.ingredient-package-price').value = product.unitPrice ?? '';
-      row.querySelector('.ingredient-package-qty').value = product.packageQty ?? '';
-      updateRowCost(row);
+function esc(t) {
+  return String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function dataLocal(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function hojeLocal() { return dataLocal(new Date()); }
+function dataBR(s) { return (s || '').substring(0, 10).split('-').reverse().join('/'); }
+function muitoDiferente(a, b) {
+  return a > 0 && b > 0 && (a / b > LIMITE_DIFERENCA || b / a > LIMITE_DIFERENCA);
+}
+function ehProduzido(p) { return p.type === 'venda' && (p.recheioProduzido || p.usarComoInsumo); }
+function ehIngrediente(p) { return p.type === 'insumo' || ehProduzido(p); }
+function ehVendavel(p) { return p.type === 'venda' && (!p.recheioProduzido || state.sales.some(s => s.productId === p.id)); }
+function tipoLabel(p) {
+  return p.recheioProduzido ? 'Recheio produzido' : p.type === 'venda' ? 'Item de Venda' : p.type === 'insumo' ? 'Insumos' : '-';
+}
+function produtoDoItem(ing) {
+  return (ing.productId && state.products.find(p => p.id === ing.productId))
+    || state.products.find(p => p.name === ing.name && ehIngrediente(p))
+    || state.products.find(p => p.name === ing.name);
+}
+
+// Preço de 1 unidade de medida (1 g, 1 un...) do produto na data de referência.
+function precoBase(product, ref = hojeLocal(), caminho = []) {
+  const cadastro = product.packageQty > 0 ? (product.unitPrice || 0) / product.packageQty : 0;
+  if (ehProduzido(product)) {
+    const custo = caminho.includes(product.id) ? null : custoUnitario(product, ref, caminho);
+    if (custo == null) return { valor: cadastro, fonte: 'semficha' };
+    // Recheio: o rendimento já é na unidade de medida. Item de venda: cada unidade da ficha é uma embalagem.
+    return { valor: product.recheioProduzido ? custo : custo / (product.packageQty || 1), fonte: 'ficha' };
+  }
+  const todas = state.purchases.filter(c => c.productId === product.id && c.date && c.date.substring(0, 10) <= ref && c.quantity > 0 && c.unitValue > 0);
+  const boas = todas.filter(c => !muitoDiferente(c.unitValue, cadastro));
+  const ignoradas = lista => lista.filter(c => muitoDiferente(c.unitValue, cadastro)).length;
+  const ini = new Date(ref + 'T12:00:00');
+  ini.setDate(ini.getDate() - DIAS_PRECO_MEDIO);
+  const desde = dataLocal(ini);
+  const periodo = boas.filter(c => c.date.substring(0, 10) >= desde);
+  const ruins = ignoradas(todas.filter(c => c.date.substring(0, 10) >= desde));
+  if (periodo.length) {
+    const qtd = periodo.reduce((s, c) => s + c.quantity, 0);
+    return { valor: periodo.reduce((s, c) => s + c.quantity * c.unitValue, 0) / qtd, fonte: 'media', n: periodo.length, ruins };
+  }
+  if (boas.length) {
+    const ultima = boas.reduce((a, b) => (b.date > a.date ? b : a));
+    return { valor: ultima.unitValue, fonte: 'ultima', data: ultima.date, ruins };
+  }
+  return { valor: cadastro, fonte: 'cadastro', ruins };
+}
+
+// Preço de um item da ficha. Se a unidade da ficha não combina com a do cadastro, mantém o preço da ficha e avisa.
+function precoItem(ing, ref, caminho) {
+  const gravado = ing.packageQty > 0 ? (ing.packagePrice || 0) / ing.packageQty : 0;
+  const product = produtoDoItem(ing);
+  if (!product) return { valor: gravado, fonte: 'removido' };
+  const preco = precoBase(product, ref, caminho);
+  if (!ehProduzido(product) && (muitoDiferente(preco.valor, gravado) || (!preco.valor && gravado))) {
+    return { ...preco, valor: gravado, fonte: 'divergente' };
+  }
+  return preco;
+}
+
+// Custo de 1 unidade do rendimento da ficha. null = produto sem ficha.
+function custoUnitario(product, ref = hojeLocal(), caminho = []) {
+  const r = product?.recipe;
+  if (!r) return null;
+  if (!r.ingredients?.length || !r.yieldUnits) return r.unitCost ?? null;
+  const chave = product.id + '|' + ref;
+  if (cacheCusto.has(chave)) return cacheCusto.get(chave);
+  const novo = [...caminho, product.id];
+  const total = r.ingredients.reduce((s, ing) => s + precoItem(ing, ref, novo).valor * (ing.recipeQty || 0), 0);
+  const custo = total / r.yieldUnits;
+  if (!caminho.length) cacheCusto.set(chave, custo);
+  return custo;
+}
+
+// Custo das unidades vendidas com o preço médio do mês da venda, para não mexer em mês fechado.
+function custoDaVenda(sale) {
+  const product = state.products.find(p => p.id === sale.productId);
+  if (!product?.recipe || !sale.date) return 0;
+  const [ano, mes] = sale.date.split('-').map(Number);
+  const fimDoMes = dataLocal(new Date(ano, mes, 0));
+  const hoje = hojeLocal();
+  return (custoUnitario(product, fimDoMes < hoje ? fimDoMes : hoje) || 0) * (sale.quantity || 0);
+}
+
+// Insumos gastos para fazer `qtd` unidades, abrindo os recheios produzidos nos ingredientes deles.
+function consumoInsumos(product, qtd, saida = {}, caminho = []) {
+  const r = product?.recipe;
+  if (!r?.ingredients?.length || !r.yieldUnits || caminho.includes(product.id)) return saida;
+  r.ingredients.forEach(ing => {
+    const usado = (ing.recipeQty || 0) / r.yieldUnits * qtd;
+    const p = produtoDoItem(ing);
+    if (p && ehProduzido(p) && p.recipe?.ingredients?.length && p.recipe.yieldUnits) {
+      consumoInsumos(p, p.recheioProduzido ? usado : usado / (p.packageQty || 1), saida, [...caminho, product.id]);
+    } else {
+      const nome = p ? p.name : ing.name;
+      saida[nome] = (saida[nome] || 0) + usado;
     }
+  });
+  return saida;
+}
+
+function precificar(custo, margem, taxas, precoAtual) {
+  const soma = (margem || 0) + (taxas || 0);
+  const sugerido = custo > 0 && margem > 0 && soma < 100 ? custo / (1 - soma / 100) : null;
+  const lucro = custo > 0 && precoAtual > 0 ? precoAtual * (1 - (taxas || 0) / 100) - custo : null;
+  const margemReal = lucro != null ? lucro / precoAtual * 100 : null;
+  // compara em centavos, para arredondamento não virar alerta
+  const abaixo = sugerido != null && precoAtual > 0 && Math.round(precoAtual * 100) < Math.round(sugerido * 100);
+  return { sugerido, lucro, margemReal, abaixo };
+}
+
+function precoPorMedida(valor, unidade) {
+  if (unidade === 'Grama') return `${formatMoney(valor * 1000)}<small>/kg</small>`;
+  return `${formatMoney(valor)}<small>/${esc((unidade || 'un').toLowerCase())}</small>`;
+}
+function unidadeCurta(u) { return { Grama: 'g', Kg: 'kg', Unidade: 'un', 'Porção': 'porção' }[u] || ''; }
+function pct(v) { return v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%'; }
+
+function origemPreco(preco) {
+  const aviso = preco.ruins ? `<span class="fx-aviso" title="Compra com valor muito diferente do cadastro não entra na média. Confira a quantidade e o valor por unidade.">⚠ ${preco.ruins} compra(s) fora do padrão</span>` : '';
+  const txt = {
+    media: `média de ${preco.n} compra${preco.n > 1 ? 's' : ''}`,
+    ultima: `última compra ${dataBR(preco.data)}`,
+    cadastro: 'preço do cadastro',
+    ficha: 'custo da ficha dele',
+  }[preco.fonte];
+  if (txt) return `<span class="fx-origem">${txt}</span>${aviso}`;
+  const alerta = {
+    semficha: ['⚠ sem ficha própria', 'Monte a ficha deste recheio. Até lá vale o preço do cadastro.'],
+    removido: ['⚠ insumo não encontrado', 'Escolha o insumo correto na lista. Até lá vale o preço gravado na ficha.'],
+    divergente: ['⚠ conferir preço', 'O preço da ficha e o das compras estão muito diferentes. Confira a unidade no cadastro. Se estiver certa, remova a linha e adicione de novo.'],
+  }[preco.fonte];
+  return `<span class="fx-aviso" title="${alerta[1]}">${alerta[0]}</span>${aviso}`;
+}
+
+// ── FICHA TÉCNICA: TELA ───────────────────────────────────
+function grupoDoItem(ing) {
+  if (GRUPOS_FICHA.includes(ing.grupo)) return ing.grupo;
+  const p = produtoDoItem(ing);
+  const nome = semAcento(ing.name);
+  if (/\b(embalage(m|ns)|saco|sacos|saquinhos?|sacolas?|etiquetas?|adesivos?|caixas?|caixinhas?|potes?|fitas?|forminhas?|plasticos?|papel|tags?|lacos?|celofane|colher(es)?)\b/.test(nome)) return 'embalagem';
+  if (p && ehProduzido(p)) return 'recheio';
+  const recheios = [...RECHEIOS_PRODUZIDOS, ...RECHEIOS_COMPRADOS].map(semAcento);
+  if (/^recheio\b/.test(nome) || /\bkit kat\b/.test(nome) || recheios.some(r => nome.includes(r))) return 'recheio';
+  return 'massa';
+}
+function corpoGrupo(grupo) { return document.querySelector(`#recipeIngredients tbody[data-grupo="${grupo}"]`); }
+function linhasFicha() { return Array.from(document.querySelectorAll('#recipeIngredients tbody[data-grupo] tr')); }
+function produtoDaFicha() { return state.products.find(p => p.id === elements.recipeProduct.value); }
+function rendimentoFicha() { return Number(document.getElementById('recipeYield').value) || 0; }
+
+function preencherOpcoes(row) {
+  const select = row.querySelector('.ingredient-name');
+  const atual = select.value || row._item?.productId || '';
+  const opcoes = state.products
+    .filter(p => ehIngrediente(p) && p.id !== elements.recipeProduct.value)
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  select.innerHTML = '<option value="">Selecione</option>' +
+    opcoes.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${ehProduzido(p) ? ' (produzido)' : ''}</option>`).join('');
+  if (opcoes.some(p => p.id === atual)) {
+    select.value = atual;
+  } else if (row._item?.name) {
+    // insumo renomeado ou excluído: mantém a linha para não perder o custo ao salvar
+    select.insertAdjacentHTML('beforeend', `<option value="__gravado">${esc(row._item.name)} (não encontrado)</option>`);
+    select.value = '__gravado';
+  }
+}
+function updateIngredientSelects() { linhasFicha().forEach(preencherOpcoes); }
+
+function adicionarLinha(grupo, item = null) {
+  const row = document.createElement('tr');
+  const p = item ? produtoDoItem(item) : null;
+  row._item = item ? { ...item, productId: p?.id || item.productId } : null;
+  row.innerHTML = `
+    <td><select class="ingredient-name" aria-label="Item"></select></td>
+    <td><input class="ingredient-brand" type="text" placeholder="Marca" aria-label="Marca" /></td>
+    <td class="fx-preco">—</td>
+    <td><div class="fx-qtd"><input class="ingredient-recipe-qty" type="number" step="any" min="0" placeholder="0" aria-label="Quantidade" /><span class="fx-un"></span></div></td>
+    <td class="fx-custo">—</td>
+    <td><button type="button" class="btn-secondary remove-ingredient-row" aria-label="Remover">✕</button></td>`;
+  preencherOpcoes(row);
+  if (item) {
+    row.querySelector('.ingredient-brand').value = item.brand || '';
+    const rend = rendimentoFicha() || 1;
+    const qtd = grupo === 'embalagem' ? (item.recipeQty || 0) / rend : item.recipeQty;
+    row.querySelector('.ingredient-recipe-qty').value = qtd ? Number(qtd.toFixed(6)) : '';
+  }
+  row.querySelector('.ingredient-name').addEventListener('change', e => {
+    row._item = e.target.value && e.target.value !== '__gravado' ? { productId: e.target.value } : null;
     updateRecipeTotals();
   });
-
-  const inputs = row.querySelectorAll('input');
-  inputs.forEach(input => {
-    input.addEventListener('input', () => {
-      updateRowCost(row);
-      updateRecipeTotals();
-    });
-  });
-
-  row.querySelector('.remove-ingredient-row').addEventListener('click', () => {
-    row.remove();
-    updateRecipeTotals();
-  });
-
+  row.querySelector('.ingredient-recipe-qty').addEventListener('input', updateRecipeTotals);
+  row.querySelector('.remove-ingredient-row').addEventListener('click', () => { row.remove(); updateRecipeTotals(); });
+  corpoGrupo(grupo).appendChild(row);
   return row;
 }
 
-function populateIngredientOptions(row) {
-  const select = row.querySelector('.ingredient-name');
-  if (!select) return;
-  const currentValue = select.value;
-  select.innerHTML = '<option value="">Selecione um insumo</option>';
-  state.products.forEach(product => {
-    if (product.type === 'insumo' || (product.type === 'venda' && product.usarComoInsumo)) {
-      const option = document.createElement('option');
-      option.value = product.name;
-      option.textContent = product.name + (product.usarComoInsumo && product.type === 'venda' ? ' (prod.)' : '');
-      select.appendChild(option);
-    }
-  });
-  select.value = currentValue;
-}
-
-function updateRowCost(row) {
-  const price = Number(row.querySelector('.ingredient-package-price').value) || 0;
-  const packageQty = Number(row.querySelector('.ingredient-package-qty').value) || 0;
-  const recipeQty = Number(row.querySelector('.ingredient-recipe-qty').value) || 0;
-  const cost = packageQty > 0 ? (price / packageQty) * recipeQty : 0;
-  row.querySelector('.ingredient-cost').value = cost ? cost.toFixed(2) : '';
+// Lê a linha da tela no formato gravado. Embalagem é digitada por unidade e gravada pela receita inteira.
+function lerLinha(row) {
+  const valor = row.querySelector('.ingredient-name').value;
+  if (!valor) return null;
+  const grupo = row.parentElement.dataset.grupo;
+  const p = state.products.find(x => x.id === valor);
+  const digitado = Number(row.querySelector('.ingredient-recipe-qty').value) || 0;
+  const item = {
+    ...(p ? { productId: p.id } : {}),
+    name: p ? p.name : row._item?.name || '',
+    brand: row.querySelector('.ingredient-brand').value.trim(),
+    grupo,
+    packagePrice: row._item?.packagePrice || 0,
+    packageQty: row._item?.packageQty || 0,
+    recipeQty: grupo === 'embalagem' ? digitado * (rendimentoFicha() || 1) : digitado,
+  };
+  const preco = precoItem(item, hojeLocal(), [elements.recipeProduct.value]);
+  item.cost = preco.valor * item.recipeQty;
+  return { item, preco, produto: p };
 }
 
 function updateRecipeTotals() {
-  const rows = Array.from(elements.recipeIngredientsTable.querySelectorAll('tr'));
-  const totalCost = rows.reduce((sum, row) => {
-    return sum + (Number(row.querySelector('.ingredient-cost').value) || 0);
-  }, 0);
-  const yieldUnits = Number(document.getElementById('recipeYield').value) || 1;
-  const unitCost = yieldUnits ? totalCost / yieldUnits : 0;
+  const product = produtoDaFicha();
+  const recheio = !!product?.recheioProduzido;
+  const rend = rendimentoFicha();
+  const el = id => document.getElementById(id);
+  const somas = { massa: 0, recheio: 0, embalagem: 0 };
 
-  elements.recipeTotalCost.textContent = formatMoney(totalCost);
-  elements.recipeUnitCost.textContent = formatMoney(unitCost);
-
-  const margemVal = Number(document.getElementById('recipeMargemDesejada')?.value) || 0;
-  const precoSugeridoEl = document.getElementById('recipePrecoSugerido');
-  let precoSugerido = null;
-  if (precoSugeridoEl) {
-    if (margemVal > 0 && margemVal < 100 && unitCost > 0) {
-      precoSugerido = unitCost / (1 - margemVal / 100);
-      precoSugeridoEl.textContent = formatMoney(precoSugerido);
-    } else {
-      precoSugeridoEl.textContent = '—';
+  linhasFicha().forEach(row => {
+    const lido = lerLinha(row);
+    const grupo = row.parentElement.dataset.grupo;
+    row.querySelector('.fx-un').textContent = unidadeCurta(lido?.produto?.unit);
+    if (!lido) {
+      row.querySelector('.fx-preco').textContent = '—';
+      row.querySelector('.fx-custo').textContent = '—';
+      return;
     }
-  }
+    somas[grupo] += lido.item.cost;
+    row.querySelector('.fx-preco').innerHTML = `<b>${precoPorMedida(lido.preco.valor, lido.produto?.unit)}</b>${origemPreco(lido.preco)}`;
+    row.querySelector('.fx-custo').textContent = formatMoney(grupo === 'embalagem' ? lido.item.cost / (rend || 1) : lido.item.cost);
+  });
 
-  const productId = elements.recipeProduct.value;
-  const product = state.products.find(p => p.id === productId);
-  const precoAtualRow = document.getElementById('recipePrecoAtualRow');
-  const precoAtualEl = document.getElementById('recipePrecoAtual');
-  const comparacaoEl = document.getElementById('recipePrecoComparacao');
-  if (product && product.unitPrice > 0 && precoAtualRow) {
-    precoAtualRow.style.display = '';
-    if (precoAtualEl) precoAtualEl.textContent = formatMoney(product.unitPrice);
-    if (comparacaoEl) {
-      if (precoSugerido) {
-        if (product.unitPrice >= precoSugerido) {
-          comparacaoEl.textContent = '✓ Acima do sugerido';
-          comparacaoEl.className = 'precif-comparacao precif-ok';
-        } else {
-          const diff = precoSugerido - product.unitPrice;
-          comparacaoEl.textContent = `⚠ Abaixo do sugerido (falta ${formatMoney(diff)})`;
-          comparacaoEl.className = 'precif-comparacao precif-baixo';
-        }
-      } else {
-        comparacaoEl.textContent = '';
-        comparacaoEl.className = 'precif-comparacao';
-      }
-    }
-  } else if (precoAtualRow) {
-    precoAtualRow.style.display = 'none';
-    if (comparacaoEl) { comparacaoEl.textContent = ''; comparacaoEl.className = 'precif-comparacao'; }
-  }
+  const total = somas.massa + somas.recheio + somas.embalagem;
+  const custo = rend > 0 ? total / rend : 0;
+  GRUPOS_FICHA.forEach(g => {
+    el('fxSub-' + g).innerHTML = recheio
+      ? `<b>${formatMoney(somas[g])}</b>`
+      : `<b>${rend ? formatMoney(somas[g] / rend) : '—'}</b> por unidade${custo > 0 ? ` · ${pct(somas[g] / total * 100)} do custo` : ''}`;
+  });
+
+  el('recipeTotalCost').textContent = formatMoney(total);
+  el('recipeUnitCost').innerHTML = !custo ? '—' : recheio ? precoPorMedida(custo, product.unit) : formatMoney(custo);
+  if (recheio) return;
+
+  const preco = product?.unitPrice || 0;
+  const r = precificar(custo, Number(el('recipeMargemDesejada').value) || 0, Number(el('recipeTaxas').value) || 0, preco);
+  el('recipePrecoSugerido').textContent = r.sugerido ? formatMoney(r.sugerido) : '—';
+  el('recipePrecoSugeridoSub').textContent = r.sugerido ? 'para ter a margem desejada' : 'informe a margem desejada';
+  el('recipePrecoAtual').textContent = preco > 0 ? formatMoney(preco) : '—';
+  const comp = el('recipePrecoComparacao');
+  comp.textContent = !r.sugerido || !preco ? 'preço do cadastro' : r.abaixo ? `⚠ faltam ${formatMoney(r.sugerido - preco)}` : '✓ dentro da margem';
+  comp.className = !r.sugerido || !preco ? '' : r.abaixo ? 'fx-ruim' : 'fx-bom';
+  el('recipeLucro').textContent = r.lucro != null ? formatMoney(r.lucro) : '—';
+  el('recipeLucro').className = r.lucro != null && r.lucro < 0 ? 'fx-ruim' : '';
+  el('recipeMargemReal').textContent = r.margemReal != null ? `margem real de ${pct(r.margemReal)}` : '';
+}
+
+function ajustarTelaFicha(product) {
+  const recheio = !!product?.recheioProduzido;
+  const el = id => document.getElementById(id);
+  el('recipeIngredients').classList.toggle('fx-oculto', !product);
+  el('fxVazio').classList.toggle('fx-oculto', !!product);
+  el('recipeIngredients').classList.toggle('fx-so-recheio', recheio);
+  el('recipeYieldLabel').textContent = recheio
+    ? `Rendimento da receita (${unidadeCurta(product.unit) || 'g'})`
+    : 'Rendimento (unidades/fatias)';
+  el('fxTitMassa').textContent = recheio ? '🍯 Ingredientes do recheio' : '🍫 Massa';
+  el('recipeUnitCostLabel').textContent = recheio ? 'Custo do recheio' : 'Custo por unidade';
+}
+
+function adicionarPadrao() {
+  const usados = new Set(linhasFicha().map(r => r.querySelector('.ingredient-name').value));
+  const faltam = [];
+  INSUMOS_PADRAO.forEach(padrao => {
+    const achados = state.products
+      .filter(p => p.type === 'insumo' && padrao.re.test(semAcento(p.name)))
+      .sort((a, b) => a.name.length - b.name.length);
+    if (!achados.length) { faltam.push(padrao.nome); return; }
+    if (achados.some(p => usados.has(p.id))) return;
+    adicionarLinha('massa', { productId: achados[0].id, name: achados[0].name });
+  });
+  document.getElementById('fxFaltam').textContent = faltam.length ? `Não encontrei no cadastro de insumos: ${faltam.join(', ')}.` : '';
+  updateRecipeTotals();
+}
+
+function limparLinhas() {
+  GRUPOS_FICHA.forEach(g => { corpoGrupo(g).innerHTML = ''; });
+  document.getElementById('fxFaltam').textContent = '';
+}
+
+function carregarItens(ingredients, recheio) {
+  ingredients.forEach(item => adicionarLinha(recheio ? 'massa' : grupoDoItem(item), item));
 }
 
 function populateRecipeForm(product) {
   elements.recipeForm.reset();
-  elements.recipeIngredientsTable.innerHTML = '';
-  currentRecipeProductId = product.id;
+  limparLinhas();
   elements.recipeProduct.value = product.id;
-  document.getElementById('recipeTotalWeight').value = product.recipe?.totalWeight || '';
-  document.getElementById('recipeYield').value = product.recipe?.yieldUnits || '';
-  document.getElementById('recipePrepTime').value = product.recipe?.prepTime || '';
-  const margemInput = document.getElementById('recipeMargemDesejada');
-  if (margemInput) margemInput.value = product.recipe?.margemDesejada || '';
-
-  const recipeButton = elements.recipeForm.querySelector('.btn-primary');
-  if (recipeButton) {
-    recipeButton.textContent = product.recipe ? 'Atualizar ficha técnica' : 'Salvar ficha técnica';
-  }
-
-  // Show recipe ingredients section when loading a product
-  document.getElementById('recipeIngredients').classList.remove('hidden');
-
-  if (product.recipe?.ingredients?.length) {
-    product.recipe.ingredients.forEach(item => {
-      const row = createIngredientRow();
-      row.querySelector('.ingredient-name').value = item.name;
-      row.querySelector('.ingredient-brand').value = item.brand;
-      row.querySelector('.ingredient-package-price').value = item.packagePrice || '';
-      row.querySelector('.ingredient-package-qty').value = item.packageQty || '';
-      row.querySelector('.ingredient-recipe-qty').value = item.recipeQty || '';
-      updateRowCost(row);
-      elements.recipeIngredientsTable.appendChild(row);
-    });
-  } else {
-    elements.recipeIngredientsTable.appendChild(createIngredientRow());
-  }
-
+  const r = product.recipe;
+  document.getElementById('recipeTotalWeight').value = r?.totalWeight || '';
+  document.getElementById('recipeYield').value = r?.yieldUnits || '';
+  document.getElementById('recipePrepTime').value = r?.prepTime || '';
+  document.getElementById('recipeMargemDesejada').value = r?.margemDesejada || '';
+  document.getElementById('recipeTaxas').value = r?.taxas || '';
+  ajustarTelaFicha(product);
+  if (r?.ingredients?.length) carregarItens(r.ingredients, product.recheioProduzido);
+  else if (product.recheioProduzido) adicionarLinha('massa');
+  else adicionarPadrao();
   updateRecipeTotals();
 }
 
 function resetRecipeForm() {
-  currentRecipeProductId = null;
   elements.recipeForm.reset();
-  elements.recipeIngredientsTable.innerHTML = '';
-  const recipeButton = elements.recipeForm.querySelector('.btn-primary');
-  if (recipeButton) recipeButton.textContent = 'Salvar ficha técnica';
+  limparLinhas();
   elements.recipeProduct.value = '';
-  elements.recipeIngredientsTable.appendChild(createIngredientRow());
-  updateRecipeTotals();
+  document.getElementById('recipeMargemDesejada').value = '';
+  document.getElementById('recipeTaxas').value = '';
+  ajustarTelaFicha(null);
+}
+
+function handleRecipeProductChange() {
+  const product = produtoDaFicha();
+  if (product) populateRecipeForm(product); else resetRecipeForm();
+}
+
+function abrirFicha(product) {
+  populateRecipeForm(product);
+  document.getElementById('fichaPanel').scrollIntoView({ behavior: 'smooth' });
 }
 
 function copyBaseRecipeToForm(baseProduct) {
   if (!baseProduct?.recipe?.ingredients?.length) return false;
-  // preserve selected product id
-  const currentId = elements.recipeProduct.value;
-  // clear existing rows
-  elements.recipeIngredientsTable.innerHTML = '';
-  // copy recipe-level fields
+  limparLinhas();
   document.getElementById('recipeTotalWeight').value = baseProduct.recipe.totalWeight || '';
   document.getElementById('recipeYield').value = baseProduct.recipe.yieldUnits || '';
   document.getElementById('recipePrepTime').value = baseProduct.recipe.prepTime || '';
-
-  baseProduct.recipe.ingredients.forEach(item => {
-    const row = createIngredientRow();
-    row.querySelector('.ingredient-name').value = item.name;
-    row.querySelector('.ingredient-brand').value = item.brand || '';
-    row.querySelector('.ingredient-package-price').value = item.packagePrice || '';
-    row.querySelector('.ingredient-package-qty').value = item.packageQty || '';
-    row.querySelector('.ingredient-recipe-qty').value = item.recipeQty || '';
-    updateRowCost(row);
-    elements.recipeIngredientsTable.appendChild(row);
-  });
-
-  // restore selected product
-  elements.recipeProduct.value = currentId;
+  carregarItens(baseProduct.recipe.ingredients, false);
   updateRecipeTotals();
   return true;
 }
 
 async function addRecipeProduct(event) {
   event.preventDefault();
-  const productId = elements.recipeProduct.value;
-  const totalWeight = document.getElementById('recipeTotalWeight').value.trim();
-  const yieldUnits = Number(document.getElementById('recipeYield').value) || 0;
-  const prepTime = Number(document.getElementById('recipePrepTime').value) || 0;
-  const rows = Array.from(elements.recipeIngredientsTable.querySelectorAll('tr'));
+  const product = produtoDaFicha();
+  if (!product) { alert('Por favor, selecione um produto'); return; }
+  const yieldUnits = rendimentoFicha();
+  if (yieldUnits <= 0) { alert('Por favor, defina o rendimento (maior que zero)'); return; }
 
-  if (!productId) {
-    alert('Por favor, selecione um produto');
-    return;
-  }
+  const lidos = linhasFicha().map(lerLinha).filter(Boolean);
+  if (!lidos.length) { alert('Por favor, adicione pelo menos um ingrediente'); return; }
+  const semQtd = lidos.filter(l => !l.item.recipeQty).map(l => l.item.name);
+  if (semQtd.length && !confirm(`Sem quantidade: ${semQtd.join(', ')}.\nEsses itens vão entrar com custo zero. Salvar mesmo assim?`)) return;
 
-  if (!yieldUnits || yieldUnits <= 0) {
-    alert('Por favor, defina o rendimento (maior que zero)');
-    return;
-  }
-
-  if (rows.length === 0) {
-    alert('Por favor, adicione ingredientes');
-    return;
-  }
-
-  const product = state.products.find(p => p.id === productId);
-  if (!product) {
-    alert('Produto não encontrado. Cadastre-o primeiro.');
-    return;
-  }
-
-  const ingredients = rows.map(row => ({
-    name: row.querySelector('.ingredient-name').value,
-    brand: row.querySelector('.ingredient-brand').value.trim(),
-    packagePrice: Number(row.querySelector('.ingredient-package-price').value) || 0,
-    packageQty: Number(row.querySelector('.ingredient-package-qty').value) || 0,
-    recipeQty: Number(row.querySelector('.ingredient-recipe-qty').value) || 0,
-    cost: Number(row.querySelector('.ingredient-cost').value) || 0,
-  })).filter(item => item.name);
-
-  if (!ingredients.length) {
-    alert('Por favor, preencha os ingredientes com nomes válidos');
-    return;
-  }
-
-  const totalCost = ingredients.reduce((sum, item) => sum + item.cost, 0);
-  const unitCost = yieldUnits ? totalCost / yieldUnits : 0;
-  const margemDesejada = Number(document.getElementById('recipeMargemDesejada')?.value) || 0;
+  const ingredients = lidos.map(({ item, preco, produto }) => {
+    const manter = preco.fonte === 'divergente' || !produto;
+    const emb = produto?.packageQty || 1;
+    return {
+      ...item,
+      packageQty: manter ? item.packageQty : emb,
+      packagePrice: manter ? item.packagePrice : Number((preco.valor * emb).toFixed(6)),
+      cost: Number(item.cost.toFixed(4)),
+    };
+  });
+  const totalCost = lidos.reduce((s, l) => s + l.item.cost, 0);
+  const margemDesejada = Number(document.getElementById('recipeMargemDesejada').value) || 0;
+  const taxas = Number(document.getElementById('recipeTaxas').value) || 0;
+  if (!product.recheioProduzido && margemDesejada + taxas >= 100) { alert('Margem e taxas somadas precisam ficar abaixo de 100%.'); return; }
 
   product.recipe = {
-    totalWeight,
+    totalWeight: document.getElementById('recipeTotalWeight').value.trim(),
     yieldUnits,
-    prepTime,
+    prepTime: Number(document.getElementById('recipePrepTime').value) || 0,
     totalCost: Number(totalCost.toFixed(2)),
-    unitCost: Number(unitCost.toFixed(2)),
+    unitCost: Number((totalCost / yieldUnits).toFixed(6)),
     ingredients,
-    ...(margemDesejada > 0 && margemDesejada < 100 ? { margemDesejada } : {}),
+    ...(margemDesejada > 0 ? { margemDesejada } : {}),
+    ...(taxas > 0 ? { taxas } : {}),
   };
-
-  await saveProductToDb(product);
+  if (!await saveProductToDb(product)) return;
   alert('Ficha técnica salva com sucesso!');
-  
-  // Hide recipe ingredients section
-  document.getElementById('recipeIngredients').classList.add('hidden');
-  
   resetRecipeForm();
   renderAll();
+}
+
+function renderRecipeProducts() {
+  const traco = '<span style="color:var(--muted)">—</span>';
+  elements.recipeProductsTable.innerHTML = '';
+  state.products.filter(p => p.recipe && !p.recheioProduzido).forEach(product => {
+    const custo = custoUnitario(product) || 0;
+    const margem = product.recipe.margemDesejada || 0;
+    const r = precificar(custo, margem, product.recipe.taxas, product.unitPrice || 0);
+    const row = document.createElement('tr');
+    row.innerHTML = `
+      <td>${esc(product.name)}</td>
+      <td>${formatMoney(custo)}</td>
+      <td>${margem ? pct(margem) : traco}</td>
+      <td>${r.sugerido ? formatMoney(r.sugerido) : traco}</td>
+      <td>${product.unitPrice > 0 ? formatMoney(product.unitPrice) : traco}</td>
+      <td>${r.lucro != null ? formatMoney(r.lucro) : traco}</td>
+      <td>${r.margemReal != null ? `<span class="${r.abaixo ? 'fx-ruim' : r.sugerido ? 'fx-bom' : ''}">${r.abaixo ? '⚠ ' : r.sugerido ? '✓ ' : ''}${pct(r.margemReal)}</span>` : traco}</td>
+      <td><button type="button" class="btn-secondary edit-recipe-btn">Editar</button></td>`;
+    row.querySelector('.edit-recipe-btn').addEventListener('click', () => abrirFicha(product));
+    elements.recipeProductsTable.appendChild(row);
+  });
+  renderRecheios();
+}
+
+// ── RECHEIOS ──────────────────────────────────────────────
+function marcarRecheio(product) {
+  if (product.recheioProduzido) return;
+  // a ficha de item de venda rende embalagens; a do recheio rende na unidade de medida
+  if (product.type === 'venda' && product.recipe?.yieldUnits && product.packageQty > 1 && product.recipe.yieldUnits < product.packageQty) {
+    product.recipe.yieldUnits *= product.packageQty;
+    if (product.recipe.unitCost) product.recipe.unitCost /= product.packageQty;
+  }
+  product.type = 'venda';
+  product.recheioProduzido = true;
+  product.usarComoInsumo = true;
+}
+
+async function cadastrarRecheio(nome) {
+  const product = {
+    id: crypto.randomUUID(), type: 'venda', name: 'Recheio ' + nome, supplier: 'Produção própria',
+    packageQty: 1, unit: 'Grama', unitPrice: 0, recheioProduzido: true, usarComoInsumo: true,
+  };
+  if (!await saveProductToDb(product)) return;
+  state.products.push(product);
+  renderAll();
+  abrirFicha(product);
+}
+
+async function aproveitarRecheio(product) {
+  if (!confirm(`"${product.name}" vai passar a ser um recheio produzido, com o custo vindo da ficha dele. As fichas que já usam esse item continuam com ele.\n\nContinuar?`)) return;
+  const antes = { ...product, recipe: product.recipe ? { ...product.recipe } : undefined };
+  marcarRecheio(product);
+  if (!await saveProductToDb(product)) { Object.assign(product, antes); return; }
+  renderAll();
+  abrirFicha(product);
+}
+
+function renderRecheios() {
+  const tbody = document.querySelector('#recheiosTable tbody');
+  tbody.innerHTML = '';
+  const linha = (nome, tipo, custo, situacao, botoes) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${esc(nome)}</td><td>${tipo}</td><td>${custo}</td><td>${situacao}</td><td></td>`;
+    botoes.forEach(([texto, acao]) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn-secondary'; b.textContent = texto;
+      b.addEventListener('click', acao);
+      tr.lastElementChild.append(b, ' ');
+    });
+    tbody.appendChild(tr);
+  };
+  const chave = p => semAcento(p.name).replace(/^recheio (de )?/, '');
+  const produzidos = state.products.filter(p => p.recheioProduzido);
+  const linhaProduzido = p => {
+    const temFicha = !!p.recipe?.ingredients?.length;
+    linha(p.name, 'Produzido', temFicha ? precoPorMedida(precoBase(p).valor, p.unit) : '—',
+      temFicha ? '<span class="fx-bom">✓ com ficha</span>' : '<span class="fx-ruim">falta a ficha</span>',
+      [[temFicha ? 'Editar ficha' : 'Montar ficha', () => abrirFicha(p)]]);
+  };
+  const mostrados = new Set();
+  RECHEIOS_PRODUZIDOS.forEach(nome => {
+    const alvo = semAcento(nome);
+    const p = produzidos.find(x => chave(x) === alvo);
+    if (p) { mostrados.add(p.id); linhaProduzido(p); return; }
+    // Ninho e Oreo comprados são ingredientes do recheio, não o recheio pronto
+    const existente = state.products.find(x => chave(x) === alvo &&
+      ((x.type === 'venda' && x.usarComoInsumo) || (x.type === 'insumo' && !['ninho', 'oreo'].includes(alvo))));
+    linha(nome, 'Produzido', '—',
+      existente ? `já existe como ${existente.type === 'insumo' ? 'insumo' : 'item de venda'}` : 'não cadastrado',
+      existente ? [['Usar o já cadastrado', () => aproveitarRecheio(existente)]] : [['Cadastrar e montar ficha', () => cadastrarRecheio(nome)]]);
+  });
+  produzidos.filter(p => !mostrados.has(p.id)).forEach(linhaProduzido);
+  RECHEIOS_COMPRADOS.forEach(nome => {
+    const alvo = semAcento(nome).replace(/ /g, '');
+    const achados = state.products.filter(p => p.type === 'insumo' && semAcento(p.name).replace(/ /g, '').includes(alvo));
+    if (!achados.length) { linha(nome, 'Comprado', '—', 'não cadastrado: inclua em Produtos, tipo Insumos', []); return; }
+    achados.forEach(p => {
+      const preco = precoBase(p);
+      linha(p.name, 'Comprado', precoPorMedida(preco.valor, p.unit), origemPreco(preco), []);
+    });
+  });
+}
+
+// No cadastro, recheio produzido não tem fornecedor nem preço: o custo vem da ficha.
+function ajustarFormProduto() {
+  const recheio = document.getElementById('productType').value === 'recheio';
+  ['productSupplier', 'productPackageQty', 'productUnitPrice', 'productBarcode'].forEach(id => {
+    const campo = document.getElementById(id);
+    campo.parentElement.style.display = recheio ? 'none' : '';
+    if (id !== 'productBarcode') campo.required = !recheio;
+    campo.disabled = recheio;
+  });
+  const unidade = document.getElementById('productUnit');
+  if (recheio && !unidade.value) unidade.value = 'Grama';
 }
 
 async function addPurchase(event) {
@@ -1924,8 +2153,8 @@ function renderInventoryCountTable() {
   state.products
     .filter(product => !filterType || product.type === filterType)
     .forEach(product => {
-      const typeLabel = product.type === 'venda' ? 'Item de Venda' : product.type === 'insumo' ? 'Insumos' : '-';
-      const unitCost = product.packageQty ? product.unitPrice / product.packageQty : 0;
+      const typeLabel = tipoLabel(product);
+      const unitCost = product.recheioProduzido ? precoBase(product).valor : product.packageQty ? product.unitPrice / product.packageQty : 0;
       const row = document.createElement('tr');
       row.innerHTML = `
         <td>${typeLabel}</td>
@@ -2050,24 +2279,6 @@ function initNavigation() {
       }
     });
   });
-}
-
-function handleRecipeProductChange() {
-  const productId = elements.recipeProduct.value;
-  if (!productId) {
-    resetRecipeForm();
-    return;
-  }
-  const product = state.products.find(p => p.id === productId);
-  if (product) {
-    populateRecipeForm(product);
-  } else {
-    elements.recipeForm.reset();
-    elements.recipeIngredientsTable.innerHTML = '';
-    document.getElementById('recipeIngredients').classList.remove('hidden');
-    elements.recipeIngredientsTable.appendChild(createIngredientRow());
-    updateRecipeTotals();
-  }
 }
 
 // ── LEITOR DE CÓDIGO DE BARRAS ────────────────────────────
@@ -2292,7 +2503,7 @@ function renderDRE() {
   // Helpers
   const salesM = state.sales.filter(s => { const d=new Date(s.date+'T00:00:00'); return d.getMonth()+1===month && d.getFullYear()===year; });
   const salesY = state.sales.filter(s => { const d=new Date(s.date+'T00:00:00'); return d.getFullYear()===year && d.getMonth()+1<=month; });
-  const cmvOf  = (sales) => { let v=0; sales.forEach(s => { const p=state.products.find(p=>p.id===s.productId); if(p?.recipe?.unitCost) v+=p.recipe.unitCost*s.quantity; }); return v; };
+  const cmvOf  = (sales) => sales.reduce((v, s) => v + custoDaVenda(s), 0);
   const costsM = (cat) => state.costs.filter(c=>c.category===cat&&c.year===year&&c.month===month);
   const costsY = (cat) => state.costs.filter(c=>c.category===cat&&c.year===year&&c.month<=month);
 
@@ -2614,10 +2825,7 @@ function calcularPlanejamento() {
     state.sales.forEach(sale => {
       if (sale.date < dateFrom || sale.date > dateTo) return;
       const sp = state.products.find(p => p.id === sale.productId);
-      if (!sp?.recipe?.ingredients || !sp.recipe.yieldUnits) return;
-      const ing = sp.recipe.ingredients.find(i => i.name === product.name);
-      if (!ing) return;
-      consumo += (ing.recipeQty / sp.recipe.yieldUnits) * sale.quantity;
+      consumo += consumoInsumos(sp, 1)[product.name] * sale.quantity || 0;
     });
 
     const saldoAtual = saldoInicial + compras - consumo;
@@ -2657,11 +2865,7 @@ function calcularPlanejamentoPorPlano(dateFrom, dateTo) {
   state.products
     .filter(p => p.type === 'venda' && p.weeklyGoal && p.recipe?.ingredients?.length && p.recipe?.yieldUnits)
     .forEach(sp => {
-      const plannedQty = sp.weeklyGoal * weeks;
-      sp.recipe.ingredients.forEach(ing => {
-        const qty = (ing.recipeQty / sp.recipe.yieldUnits) * plannedQty;
-        consumoPlano[ing.name] = (consumoPlano[ing.name] || 0) + qty;
-      });
+      consumoInsumos(sp, sp.weeklyGoal * weeks, consumoPlano);
     });
 
   let totalBuyCost = 0;
@@ -2735,7 +2939,7 @@ function renderPlanoVenda() {
   const tbody = document.querySelector('#planoVendaTable tbody');
   if (!tbody) return;
 
-  const vendaProducts = state.products.filter(p => p.type === 'venda');
+  const vendaProducts = state.products.filter(ehVendavel);
   if (vendaProducts.length === 0) {
     tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;color:var(--muted);padding:24px">Nenhum produto de venda cadastrado.</td></tr>';
     return;
@@ -2818,11 +3022,7 @@ function calcularNecessidadePlano() {
     const qty = parseFloat(row.querySelector('.plano-goal-input')?.value) || 0;
     if (!qty) return;
     const sp = state.products.find(p => p.id === row.dataset.productId);
-    if (!sp?.recipe?.ingredients?.length || !sp.recipe.yieldUnits) return;
-    sp.recipe.ingredients.forEach(ing => {
-      const c = (ing.recipeQty / sp.recipe.yieldUnits) * qty;
-      consumo[ing.name] = (consumo[ing.name] || 0) + c;
-    });
+    consumoInsumos(sp, qty, consumo);
   });
 
   // Renderizar resultado
@@ -2974,7 +3174,9 @@ async function initialize() {
     elements.productForm.addEventListener('submit', addProduct);
     elements.recipeForm.addEventListener('submit', addRecipeProduct);
     elements.recipeProduct.addEventListener('change', handleRecipeProductChange);
-    document.getElementById('recipeMargemDesejada')?.addEventListener('input', updateRecipeTotals);
+    document.getElementById('recipeMargemDesejada').addEventListener('input', updateRecipeTotals);
+    document.getElementById('recipeTaxas').addEventListener('input', updateRecipeTotals);
+    document.getElementById('productType').addEventListener('change', ajustarFormProduto);
     elements.purchaseForm.addEventListener('submit', addPurchase);
     elements.purchaseProduct.addEventListener('change', () => {
       const product = state.products.find(p => p.id === elements.purchaseProduct.value);
@@ -3009,9 +3211,10 @@ async function initialize() {
     }
     elements.saleQuantity.addEventListener('input', updateSaleTotal);
     elements.saleUnitPrice.addEventListener('input', updateSaleTotal);
-    elements.addIngredientRow.addEventListener('click', () => {
-      elements.recipeIngredientsTable.appendChild(createIngredientRow());
-    });
+    document.querySelectorAll('[data-add-grupo]').forEach(b => b.addEventListener('click', () => {
+      adicionarLinha(b.dataset.addGrupo).querySelector('select').focus();
+    }));
+    document.getElementById('addPadraoBtn').addEventListener('click', adicionarPadrao);
     if (elements.chartYear) {
       elements.chartYear.addEventListener('change', () => renderDashboard());
     }
@@ -3064,7 +3267,7 @@ async function initialize() {
     if (recipeYieldInput) {
       recipeYieldInput.addEventListener('input', updateRecipeTotals);
     }
-    elements.recipeIngredientsTable.appendChild(createIngredientRow());
+    resetRecipeForm();
     if (elements.inventoryDate) {
       elements.inventoryDate.valueAsDate = new Date();
     }

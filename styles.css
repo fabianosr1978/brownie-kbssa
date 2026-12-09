@@ -498,57 +498,6 @@ button, input, select { font: inherit; }
   letter-spacing: 0.04em;
 }
 
-/* Ficha técnica — tabela de ingredientes compacta */
-#recipeIngredientsTable {
-  min-width: unset;
-  table-layout: fixed;
-  width: 100%;
-}
-
-#recipeIngredientsTable th,
-#recipeIngredientsTable td {
-  padding: 7px 6px;
-  vertical-align: middle;
-}
-
-#recipeIngredientsTable th:nth-child(1),
-#recipeIngredientsTable td:nth-child(1) { width: 150px; }  /* Ingrediente */
-
-#recipeIngredientsTable th:nth-child(2),
-#recipeIngredientsTable td:nth-child(2) { width: 130px; }  /* Marca */
-
-#recipeIngredientsTable th:nth-child(3),
-#recipeIngredientsTable td:nth-child(3) { width: 90px; }   /* Preço emb. */
-
-#recipeIngredientsTable th:nth-child(4),
-#recipeIngredientsTable td:nth-child(4) { width: 90px; }   /* Qtd emb. */
-
-#recipeIngredientsTable th:nth-child(5),
-#recipeIngredientsTable td:nth-child(5) { width: 90px; }   /* Qtd receita */
-
-#recipeIngredientsTable th:nth-child(6),
-#recipeIngredientsTable td:nth-child(6) { width: 80px; }   /* Custo */
-
-#recipeIngredientsTable th:nth-child(7),
-#recipeIngredientsTable td:nth-child(7) { width: 80px; }   /* Remover */
-
-#recipeIngredientsTable input,
-#recipeIngredientsTable select {
-  width: 100%;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 0.82rem;
-  background: #fff;
-  box-sizing: border-box;
-}
-
-#recipeIngredientsTable .remove-ingredient-row {
-  padding: 5px 8px;
-  font-size: 0.78rem;
-  white-space: nowrap;
-}
-
 /* Ficha técnica */
 .recipe-card {
   background: var(--surface-strong);
@@ -559,109 +508,42 @@ button, input, select { font: inherit; }
 }
 .recipe-card h3 { margin-top: 0; font-size: 1rem; }
 
-.recipe-controls {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 10px 0 0;
-  flex-wrap: wrap;
-}
-
-.recipe-summary {
-  margin-top: 10px;
-  display: flex;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.recipe-summary p { margin: 0; font-weight: 600; font-size: 0.9rem; }
-
-.precificacao-sugerida {
-  margin-top: 12px;
-  padding: 12px 14px;
-  background: #fff8e1;
-  border: 1px solid #FFD900;
-  border-radius: 10px;
-}
-.precif-title {
-  font-size: 0.78rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: #8b3d1c;
-  margin-bottom: 10px;
-}
-.precif-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 8px;
-  flex-wrap: wrap;
-}
-.precif-row label {
-  font-size: 0.83rem;
-  color: #555;
-  margin: 0;
-  min-width: 140px;
-}
-.precif-formula {
-  font-size: 0.75rem;
-  color: var(--muted);
-  font-style: italic;
-}
-.precif-margem-input {
-  width: 72px;
-  padding: 4px 8px;
-  border: 1px solid #ddd;
-  border-radius: 6px;
-  font-size: 0.9rem;
-}
-.precif-result-row {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  flex-wrap: wrap;
-}
-.precif-result-item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.precif-label {
-  font-size: 0.75rem;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-}
-.precif-valor {
-  font-size: 1.25rem;
-  font-weight: 700;
-  color: var(--text);
-}
-.precif-valor-atual {
-  font-size: 1rem;
-  font-weight: 600;
-  color: #555;
-}
-.precif-comparacao {
-  font-size: 0.82rem;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 12px;
-  align-self: center;
-}
-.precif-comparacao.precif-ok {
-  background: #e8f5e9;
-  color: #2e7d52;
-}
-.precif-comparacao.precif-baixo {
-  background: #fdecea;
-  color: #CC1515;
-}
-.precif-badge-baixo {
-  color: #CC1515;
-  font-size: 0.9rem;
-  cursor: default;
-}
+.fx-oculto, .fx-so-recheio .fx-venda, .fx-so-recheio [data-bloco="recheio"], .fx-so-recheio [data-bloco="embalagem"] { display: none !important; }
+.fx-vazio { margin: 14px 0 4px; color: var(--muted); font-size: 0.88rem; }
+.fx-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 16px; }
+.fx-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.fx-card > span { font-size: 0.78rem; color: var(--muted); }
+.fx-card > b { font-size: 1.45rem; font-variant-numeric: tabular-nums; }
+.fx-card > b small { font-size: 0.8rem; font-weight: 500; color: var(--muted); }
+.fx-card > small { font-size: 0.76rem; color: var(--muted); min-height: 1.1em; }
+.fx-destaque { background: var(--primary); border-color: var(--primary-dark); }
+.fx-destaque > span, .fx-destaque > small { color: var(--primary-text); }
+.fx-bom, .fx-card > small.fx-bom { color: var(--success); font-weight: 600; }
+.fx-ruim, .fx-card > small.fx-ruim { color: var(--accent-red); font-weight: 600; }
+.fx-parametros { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin: 12px 0 4px; }
+.fx-parametros label { font-size: 0.83rem; font-weight: 600; }
+.fx-parametros input { width: 84px; margin-left: 6px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.9rem; background: #fff; }
+.fx-bloco { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-top: 12px; }
+.fx-cab { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 6px; }
+.fx-cab h4 { margin: 0; font-size: 0.98rem; }
+.fx-cab small, .fx-sub { font-size: 0.78rem; color: var(--muted); }
+.fx-sub b { font-size: 1rem; color: var(--text); }
+.fx-rolagem { overflow-x: auto; }
+.fx-tab { table-layout: fixed; min-width: 700px; }
+.fx-tab th, .fx-tab td { padding: 7px 6px; vertical-align: middle; }
+.fx-tab th:nth-child(1) { width: 27%; } .fx-tab th:nth-child(2) { width: 15%; } .fx-tab th:nth-child(3) { width: 23%; }
+.fx-tab th:nth-child(4) { width: 16%; } .fx-tab th:nth-child(5) { width: 13%; } .fx-tab th:nth-child(6) { width: 6%; }
+.fx-tab input, .fx-tab select { width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.82rem; background: #fff; box-sizing: border-box; }
+.fx-qtd { display: flex; align-items: center; gap: 6px; }
+.fx-un { min-width: 18px; font-size: 0.78rem; color: var(--muted); }
+.fx-custo { font-weight: 700; font-variant-numeric: tabular-nums; }
+.fx-preco small { color: var(--muted); font-weight: 400; }
+.fx-origem, .fx-preco .fx-aviso { display: block; font-size: 0.72rem; }
+.fx-origem { color: var(--muted); }
+.fx-aviso { font-size: 0.78rem; color: #9a5b00; }
+.fx-tab .remove-ingredient-row { padding: 5px 9px; }
+.fx-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.fx-nota { font-size: 0.78rem; color: var(--muted); margin: 12px 0; }
 
 /* Tabelas */
 .list-card { overflow-x: auto; margin-bottom: 16px; }
