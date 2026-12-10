@@ -46,6 +46,9 @@ function productToDb(p) {
   };
 }
 
+// Item "usar como insumo" em gramas cuja ficha rende 100 ou mais: o rendimento foi informado em gramas, então é um recheio.
+function fichaRendeEmGramas(unit, recipe) { return unit === 'Grama' && recipe?.yieldUnits >= 100; }
+
 function dbToProduct(row) {
   const rawRecipe = row.recipe;
   const usarComoInsumo = rawRecipe?.usarComoInsumo === true;
@@ -62,7 +65,7 @@ function dbToProduct(row) {
     unitPrice: row.unit_price,
     recipe,
     usarComoInsumo,
-    recheioProduzido: rawRecipe?.recheioProduzido === true,
+    recheioProduzido: rawRecipe?.recheioProduzido === true || (row.type === 'venda' && usarComoInsumo && fichaRendeEmGramas(row.unit, rawRecipe)),
     massaBase: rawRecipe?.massaBase === true,
     weeklyGoal,
     barcode: row.barcode || undefined,
@@ -336,6 +339,7 @@ async function toggleProductAsInsumo(id) {
   const product = state.products.find(p => p.id === id);
   if (!product) return;
   product.usarComoInsumo = !product.usarComoInsumo;
+  if (product.usarComoInsumo && fichaRendeEmGramas(product.unit, product.recipe)) product.recheioProduzido = true;
   await saveProductToDb(product);
   renderAll();
 }
@@ -1947,6 +1951,7 @@ async function addRecipeProduct(event) {
     ...(margemDesejada > 0 ? { margemDesejada } : {}),
     ...(taxas > 0 ? { taxas } : {}),
   };
+  if (product.usarComoInsumo && fichaRendeEmGramas(product.unit, product.recipe)) product.recheioProduzido = true;
   if (!await saveProductToDb(product)) return;
   alert('Ficha técnica salva com sucesso!');
   resetRecipeForm();
@@ -1982,7 +1987,7 @@ function renderRecipeProducts() {
 function marcarRecheio(product) {
   if (product.recheioProduzido) return;
   // a ficha de item de venda rende embalagens; a do recheio rende na unidade de medida
-  if (product.type === 'venda' && product.recipe?.yieldUnits && product.packageQty > 1 && product.recipe.yieldUnits < product.packageQty) {
+  if (product.type === 'venda' && product.recipe?.yieldUnits && product.packageQty > 1 && !fichaRendeEmGramas(product.unit, product.recipe)) {
     product.recipe.yieldUnits *= product.packageQty;
     if (product.recipe.unitCost) product.recipe.unitCost /= product.packageQty;
   }
