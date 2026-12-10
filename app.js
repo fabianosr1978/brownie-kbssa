@@ -92,13 +92,23 @@ async function loadPurchases() {
   if (error) { console.error('Erro compras:', error); return []; }
   return (data || []).map(r => ({ id: r.id, date: r.date, productId: r.product_id, quantity: r.quantity, unitValue: r.unit_value, location: r.location, buyer: r.comprador || '' }));
 }
-async function savePurchaseToDb(p) {
-  const { error } = await supabaseClient.from('compras').upsert({ id: p.id, date: p.date, product_id: p.productId, quantity: p.quantity, unit_value: p.unitValue, location: p.location, comprador: p.buyer || null });
-  if (error) console.error('Erro salvar compra:', error);
+async function savePurchasesToDb(lista) {
+  const { error } = await supabaseClient.from('compras').upsert(lista.map(p => ({ id: p.id, date: p.date, product_id: p.productId, quantity: p.quantity, unit_value: p.unitValue, location: p.location, comprador: p.buyer || null })));
+  if (error) {
+    console.error('Erro salvar compra:', error);
+    alert('⚠️ ERRO: a compra não foi salva no banco de dados.\n\nMotivo: ' + error.message + '\n\nOs dados continuam na tela. Tente salvar de novo.');
+    return false;
+  }
+  return true;
 }
 async function deletePurchaseFromDb(id) {
   const { error } = await supabaseClient.from('compras').delete().eq('id', id);
-  if (error) console.error('Erro excluir compra:', error);
+  if (error) {
+    console.error('Erro excluir compra:', error);
+    alert('A compra não foi excluída.\n\nMotivo: ' + error.message);
+    return false;
+  }
+  return true;
 }
 
 // ── VENDAS ──
@@ -209,7 +219,6 @@ const elements = {
   inventoryTypeFilter: document.getElementById('inventoryTypeFilter'),
   saveInventoryCountBtn: document.getElementById('saveInventoryCountBtn'),
   purchaseProduct: document.getElementById('purchaseProduct'),
-  purchaseUnitValue: document.getElementById('purchaseUnitValue'),
   saleProduct: document.getElementById('saleProduct'),
   saleQuantity: document.getElementById('saleQuantity'),
   saleUnitPrice: document.getElementById('saleUnitPrice'),
@@ -256,13 +265,15 @@ function formatMoney(value) {
 
 function updateProductOptions() {
   // Compras: apenas insumos
+  const currentPurchase = elements.purchaseProduct.value;
   elements.purchaseProduct.innerHTML = '<option value="">Selecione um produto</option>';
-  state.products.filter(p => p.type === 'insumo').forEach(product => {
+  state.products.filter(p => p.type === 'insumo').sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')).forEach(product => {
     const option = document.createElement('option');
     option.value = product.id;
     option.textContent = product.name;
     elements.purchaseProduct.appendChild(option);
   });
+  elements.purchaseProduct.value = currentPurchase;
 
   // Vendas: apenas itens de venda (recheio produzido não é vendido)
   const currentSale = elements.saleProduct.value;
@@ -333,60 +344,6 @@ async function deleteProduct(id) {
   if (!confirm('Excluir este produto?')) return;
   await deleteProductFromDb(id);
   state.products = state.products.filter(p => p.id !== id);
-  renderAll();
-}
-
-function renderPurchases() {
-  elements.purchasesTable.innerHTML = '';
-  state.purchases.forEach(purchase => {
-    const product = state.products.find(p => p.id === purchase.productId);
-    const row = document.createElement('tr');
-    row.innerHTML = `
-      <td>${purchase.date}</td>
-      <td>${purchase.buyer || '<span style="color:var(--muted)">—</span>'}</td>
-      <td>${product ? product.name : 'Produto removido'}</td>
-      <td>${purchase.quantity}</td>
-      <td>${formatMoney(purchase.unitValue)}</td>
-      <td>${formatMoney(purchase.quantity * purchase.unitValue)}</td>
-      <td>${purchase.location || '—'}</td>
-      <td>
-        <button type="button" class="btn-secondary edit-purchase-btn" data-purchase-id="${purchase.id}">Editar</button>
-        <button type="button" class="btn-secondary delete-purchase-btn" data-purchase-id="${purchase.id}">Excluir</button>
-      </td>
-    `;
-    row.querySelector('.edit-purchase-btn').addEventListener('click', () => startPurchaseEdit(purchase.id));
-    row.querySelector('.delete-purchase-btn').addEventListener('click', () => deletePurchase(purchase.id));
-    elements.purchasesTable.appendChild(row);
-  });
-}
-
-function startPurchaseEdit(id) {
-  const purchase = state.purchases.find(p => p.id === id);
-  if (!purchase) return;
-  currentPurchaseEditId = id;
-  document.getElementById('purchaseDate').value = purchase.date;
-  document.getElementById('purchaseProduct').value = purchase.productId;
-  document.getElementById('purchaseQuantity').value = purchase.quantity;
-  document.getElementById('purchaseUnitValue').value = purchase.unitValue;
-  document.getElementById('purchaseLocation').value = purchase.location || '';
-  document.getElementById('purchaseBuyer').value = purchase.buyer || '';
-  const totalEl = document.getElementById('purchaseTotalDisplay');
-  if (totalEl) totalEl.value = formatMoney(purchase.quantity * purchase.unitValue);
-  document.querySelector('#purchaseForm .btn-primary').textContent = 'Atualizar compra';
-  document.getElementById('compras').scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
-function resetPurchaseForm() {
-  currentPurchaseEditId = null;
-  document.getElementById('purchaseForm').reset();
-  const totalEl = document.getElementById('purchaseTotalDisplay');
-  if (totalEl) totalEl.value = '';
-  document.querySelector('#purchaseForm .btn-primary').textContent = 'Registrar compra';
-}
-
-async function deletePurchase(id) {
-  state.purchases = state.purchases.filter(purchase => purchase.id !== id);
-  await deletePurchaseFromDb(id);
   renderAll();
 }
 
@@ -2230,32 +2187,357 @@ function ajustarFormProduto() {
   else if (recheio && !unidade.value) unidade.value = 'Grama';
 }
 
+// ── COMPRAS ───────────────────────────────────────────────
+// A tela trabalha em pacotes; o banco guarda a quantidade e o valor na unidade de medida do insumo (g, un...).
+let carrinhoCompra = [];
+let compraPrecoManual = false;   // o usuário digitou o preço ou o total
+let compraUltimoCampo = 'preco'; // qual dos dois manda na conta: preço do pacote ou total
+let cabecalhoAntesDeEditar = null;
+let comprasFiltroIniciado = false;
+
+const campoCompra = {
+  data: document.getElementById('purchaseDate'),
+  local: document.getElementById('purchaseLocation'),
+  comprador: document.getElementById('purchaseBuyer'),
+  tamanho: document.getElementById('purchasePackSize'),
+  pacotes: document.getElementById('purchasePacks'),
+  preco: document.getElementById('purchasePackPrice'),
+  total: document.getElementById('purchaseTotal'),
+};
+
+function fmtQtd(q, unidade) {
+  return `${Number(q).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${unidadeCurta(unidade)}`.trim();
+}
+function insumoDaCompra() { return state.products.find(p => p.id === elements.purchaseProduct.value); }
+function comprasDoInsumo(id) {
+  return state.purchases
+    .filter(c => c.productId === id && c.quantity > 0 && c.unitValue > 0)
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+}
+function precoCadastro(p) { return p.packageQty > 0 ? (p.unitPrice || 0) / p.packageQty : 0; }
+function compraForaDoPadrao(p, unitValue) { return !!p && muitoDiferente(unitValue, precoCadastro(p)); }
+// Número de pacotes do cadastro, só quando a divisão é exata.
+function pacotesExatos(p, quantidade) {
+  const n = p?.packageQty > 0 ? quantidade / p.packageQty : 0;
+  return n >= 1 && Math.abs(n - Math.round(n)) < 1e-6 ? Math.round(n) : 0;
+}
+
+function precoSugeridoCompra(p) {
+  const ultima = comprasDoInsumo(p.id).find(c => !compraForaDoPadrao(p, c.unitValue));
+  return ultima ? ultima.unitValue : precoCadastro(p);
+}
+
+function lerItemCompra() {
+  const p = insumoDaCompra();
+  const tamanho = Number(campoCompra.tamanho.value) || 0;
+  const pacotes = Number(campoCompra.pacotes.value) || 0;
+  const total = compraUltimoCampo === 'total' ? Number(campoCompra.total.value) || 0 : (Number(campoCompra.preco.value) || 0) * pacotes;
+  const quantity = Number((tamanho * pacotes).toFixed(3));
+  return { p, tamanho, pacotes, total, quantity, unitValue: quantity > 0 ? Number((total / quantity).toFixed(8)) : 0 };
+}
+
+function escolherInsumoCompra() {
+  const p = insumoDaCompra();
+  compraPrecoManual = false;
+  compraUltimoCampo = 'preco';
+  campoCompra.tamanho.value = p?.packageQty || '';
+  campoCompra.pacotes.value = p ? 1 : '';
+  campoCompra.preco.value = '';
+  campoCompra.total.value = '';
+  calcularCompra('tamanho');
+  renderHistoricoInsumo();
+}
+
+function calcularCompra(origem) {
+  const p = insumoDaCompra();
+  const n = c => Number(campoCompra[c].value) || 0;
+  if (origem === 'preco' || origem === 'total') { compraPrecoManual = true; compraUltimoCampo = origem; }
+  if (p && !compraPrecoManual) {
+    const sugerido = precoSugeridoCompra(p) * n('tamanho');
+    campoCompra.preco.value = sugerido ? sugerido.toFixed(2) : '';
+  }
+  if (compraUltimoCampo === 'total') {
+    campoCompra.preco.value = n('pacotes') && n('total') ? (n('total') / n('pacotes')).toFixed(2) : '';
+  } else {
+    const total = n('pacotes') * n('preco');
+    campoCompra.total.value = total ? total.toFixed(2) : '';
+  }
+  mostrarResumoCompra();
+}
+
+function mostrarResumoCompra() {
+  const el = document.getElementById('compraResumo');
+  const item = lerItemCompra();
+  const { p } = item;
+  document.getElementById('purchasePackUnit').textContent = p ? `(${unidadeCurta(p.unit) || p.unit})` : '';
+  if (!p) {
+    el.innerHTML = '<span class="fx-origem">Escolha o insumo: o tamanho do pacote e o último preço aparecem sozinhos.</span>';
+    return;
+  }
+  const partes = [];
+  if (item.quantity > 0) {
+    const valores = item.total > 0 ? ` · <b>${precoPorMedida(item.unitValue, p.unit)}</b> · total <b>${formatMoney(item.total)}</b>` : '';
+    partes.push(`<div>${fmtQtd(item.pacotes)} × ${fmtQtd(item.tamanho, p.unit)} = <b>${fmtQtd(item.quantity, p.unit)}</b>${valores}</div>`);
+  }
+  if (p.unit === 'Grama' && item.tamanho > 0 && item.tamanho < 10) {
+    partes.push(`<div class="fx-ruim">⚠ Pacote de ${fmtQtd(item.tamanho, p.unit)}? Informe o peso do pacote em gramas e corrija também no cadastro.</div>`);
+  }
+  if (item.unitValue > 0) {
+    if (compraForaDoPadrao(p, item.unitValue)) {
+      partes.push(`<div class="fx-ruim">⚠ Muito diferente do cadastro (${formatMoney(p.unitPrice)} por ${fmtQtd(p.packageQty, p.unit)}). Confira o tamanho e o preço.</div>`);
+    } else if (!compraPrecoManual) {
+      partes.push('<div class="fx-origem">Preço sugerido. Corrija se você pagou diferente.</div>');
+    } else if (!currentPurchaseEditId) {
+      partes.push(comparacaoDePreco(p, item));
+    }
+  }
+  el.innerHTML = partes.join('');
+}
+
+function comparacaoDePreco(p, item) {
+  const base = precoBase(p, campoCompra.data.value || hojeLocal());
+  if (!['media', 'ultima'].includes(base.fonte) || !base.valor) return '';
+  const dif = (item.unitValue / base.valor - 1) * 100;
+  const ref = base.fonte === 'media' ? 'média dos últimos 90 dias' : 'última compra';
+  if (Math.abs(dif) < 1) return `<div class="fx-origem">Igual à ${ref}.</div>`;
+  return `<div class="${dif > 0 ? 'fx-ruim' : 'fx-bom'}">${dif > 0 ? '▲' : '▼'} ${pct(Math.abs(dif))} mais ${dif > 0 ? 'caro' : 'barato'} que a ${ref} (${formatMoney(base.valor * item.tamanho)} o pacote).</div>`;
+}
+
+function renderHistoricoInsumo() {
+  const el = document.getElementById('compraHistorico');
+  const p = insumoDaCompra();
+  const lista = p ? comprasDoInsumo(p.id).slice(0, 5) : [];
+  el.style.display = lista.length ? '' : 'none';
+  if (!lista.length) return;
+  const validas = lista.filter(c => !compraForaDoPadrao(p, c.unitValue));
+  const menor = Math.min(...validas.map(c => c.unitValue));
+  const haDiferenca = validas.some(c => c.unitValue > menor);
+  const marca = c => {
+    if (compraForaDoPadrao(p, c.unitValue)) return ' <span class="fx-aviso">⚠ conferir</span>';
+    return haDiferenca && c.unitValue === menor ? ' <span class="fx-bom">★ mais barato</span>' : '';
+  };
+  el.innerHTML = `<h4>Últimas compras de ${esc(p.name)}</h4><div class="fx-rolagem"><table>
+    <thead><tr><th>Data</th><th>Local</th><th>Quantidade</th><th>Preço por ${fmtQtd(p.packageQty || 1, p.unit)}</th></tr></thead>
+    <tbody>${lista.map(c => `<tr><td>${dataBR(c.date)}</td><td>${esc(c.location) || '—'}</td><td>${fmtQtd(c.quantity, p.unit)}</td><td>${formatMoney(c.unitValue * (p.packageQty || 1))}${marca(c)}</td></tr>`).join('')}</tbody>
+  </table></div>`;
+}
+
+function limparItemCompra() {
+  elements.purchaseProduct.value = '';
+  escolherInsumoCompra();
+}
+
+function modoEdicaoCompra(editando) {
+  document.getElementById('purchaseSubmitBtn').textContent = editando ? 'Atualizar compra' : '+ Adicionar outro item';
+  document.getElementById('cancelPurchaseEditBtn').style.display = editando ? '' : 'none';
+  document.getElementById('salvarCompraBtn').style.display = editando ? 'none' : '';
+  renderCarrinho();
+}
+
+function resetPurchaseForm() {
+  currentPurchaseEditId = null;
+  if (cabecalhoAntesDeEditar) {
+    ['data', 'local', 'comprador'].forEach(c => { campoCompra[c].value = cabecalhoAntesDeEditar[c]; });
+    cabecalhoAntesDeEditar = null;
+  }
+  limparItemCompra();
+  modoEdicaoCompra(false);
+}
+
+// Valida o item digitado. Devolve null se faltar algo ou se o usuário quiser corrigir.
+function validarItemCompra() {
+  const item = lerItemCompra();
+  const falta = !item.p ? 'Escolha o insumo.'
+    : !(item.tamanho > 0) ? 'Informe o tamanho do pacote.'
+    : !(item.pacotes > 0) ? 'Informe quantos pacotes.'
+    : !(item.unitValue > 0) ? 'Informe o preço do pacote ou o total pago.' : '';
+  if (falta) { alert(falta); return null; }
+  if (compraForaDoPadrao(item.p, item.unitValue) &&
+    !confirm(`O preço de ${item.p.name} está muito diferente do cadastro e não vai entrar no preço médio.\n\nLançar assim mesmo?`)) return null;
+  return item;
+}
+
+function porNoCarrinho() {
+  const item = validarItemCompra();
+  if (!item) return false;
+  carrinhoCompra.push({ productId: item.p.id, quantity: item.quantity, unitValue: item.unitValue, pacotes: item.pacotes, tamanho: item.tamanho });
+  avisoCompra('');
+  limparItemCompra();
+  renderCarrinho();
+  return true;
+}
+
 async function addPurchase(event) {
   event.preventDefault();
-  const date = document.getElementById('purchaseDate').value;
-  const productId = document.getElementById('purchaseProduct').value;
-  const quantity = Number(document.getElementById('purchaseQuantity').value);
-  const unitValue = Number(document.getElementById('purchaseUnitValue').value);
-  const location = document.getElementById('purchaseLocation').value.trim();
-  const buyer    = document.getElementById('purchaseBuyer').value.trim();
-
-  if (!date || !productId || !quantity || !unitValue) return;
-
-  if (currentPurchaseEditId) {
-    const idx = state.purchases.findIndex(p => p.id === currentPurchaseEditId);
-    if (idx >= 0) {
-      const updated = { id: currentPurchaseEditId, date, productId, quantity, unitValue, location, buyer };
-      await savePurchaseToDb(updated);
-      state.purchases[idx] = updated;
-    }
-  } else {
-    const purchase = { id: crypto.randomUUID(), date, productId, quantity, unitValue, location, buyer };
-    await savePurchaseToDb(purchase);
-    state.purchases.push(purchase);
+  if (!currentPurchaseEditId) {
+    if (porNoCarrinho()) elements.purchaseProduct.parentNode.querySelector('input')?.focus();
+    return;
   }
-
+  const item = validarItemCompra();
+  if (!item) return;
+  if (!campoCompra.data.value) { alert('Informe a data da compra.'); return; }
+  const id = currentPurchaseEditId;
+  const atualizada = {
+    id, date: campoCompra.data.value, location: campoCompra.local.value.trim(), buyer: campoCompra.comprador.value.trim(),
+    productId: item.p.id, quantity: item.quantity, unitValue: item.unitValue,
+  };
+  if (!await savePurchasesToDb([atualizada])) return;
+  state.purchases = state.purchases.map(c => (c.id === id ? atualizada : c));
   resetPurchaseForm();
+  avisoCompra('✓ Compra atualizada.');
   renderAll();
+}
+
+async function salvarCarrinho() {
+  if (!campoCompra.data.value) { alert('Informe a data da compra.'); return; }
+  // o item digitado e ainda não adicionado entra junto
+  if ((insumoDaCompra() || !carrinhoCompra.length) && !porNoCarrinho()) return;
+  const novas = carrinhoCompra.map(i => ({
+    id: crypto.randomUUID(), date: campoCompra.data.value, location: campoCompra.local.value.trim(), buyer: campoCompra.comprador.value.trim(),
+    productId: i.productId, quantity: i.quantity, unitValue: i.unitValue,
+  }));
+  const botao = document.getElementById('salvarCompraBtn');
+  botao.disabled = true;
+  const ok = await savePurchasesToDb(novas);
+  botao.disabled = false;
+  if (!ok) return;
+  const total = novas.reduce((s, c) => s + c.quantity * c.unitValue, 0);
+  state.purchases.push(...novas);
+  carrinhoCompra = [];
+  campoCompra.local.value = '';
+  renderCarrinho();
+  renderAll();
+  // mostra na lista o mês da compra que acabou de entrar
+  const mesEl = document.getElementById('comprasFiltroMes');
+  if (mesEl.value) { mesEl.value = novas[0].date.substring(0, 7); renderPurchases(); }
+  avisoCompra(`✓ Compra salva: ${novas.length} ${novas.length > 1 ? 'itens' : 'item'}, ${formatMoney(total)}. O preço médio das fichas já foi atualizado.`);
+}
+
+function avisoCompra(texto) { document.getElementById('compraAviso').textContent = texto; }
+
+function renderCarrinho() {
+  document.getElementById('carrinhoCompra').style.display = carrinhoCompra.length && !currentPurchaseEditId ? '' : 'none';
+  const tbody = document.querySelector('#carrinhoTable tbody');
+  tbody.innerHTML = '';
+  carrinhoCompra.forEach((i, pos) => {
+    const p = state.products.find(x => x.id === i.productId);
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${esc(p?.name || 'Produto removido')}</td>
+      <td>${fmtQtd(i.pacotes)} × ${fmtQtd(i.tamanho, p?.unit)}</td>
+      <td>${fmtQtd(i.quantity, p?.unit)}</td>
+      <td>${formatMoney(i.unitValue * i.tamanho)}</td>
+      <td><b>${formatMoney(i.quantity * i.unitValue)}</b></td>
+      <td><button type="button" class="btn-secondary" aria-label="Remover">✕</button></td>`;
+    tr.querySelector('button').addEventListener('click', () => { carrinhoCompra.splice(pos, 1); renderCarrinho(); });
+    tbody.appendChild(tr);
+  });
+  document.getElementById('carrinhoTotal').textContent = formatMoney(carrinhoCompra.reduce((s, i) => s + i.quantity * i.unitValue, 0));
+}
+
+function startPurchaseEdit(id) {
+  const compra = state.purchases.find(p => p.id === id);
+  if (!compra) return;
+  const p = state.products.find(x => x.id === compra.productId);
+  // guarda data, local e comprador da compra que estava sendo digitada
+  cabecalhoAntesDeEditar = cabecalhoAntesDeEditar
+    || { data: campoCompra.data.value, local: campoCompra.local.value, comprador: campoCompra.comprador.value };
+  currentPurchaseEditId = id;
+  campoCompra.data.value = (compra.date || '').substring(0, 10);
+  campoCompra.local.value = compra.location || '';
+  campoCompra.comprador.value = compra.buyer || '';
+  elements.purchaseProduct.value = compra.productId;
+  // sem número exato de pacotes do cadastro, mostra um pacote só, para não mudar a quantidade
+  const pacotes = pacotesExatos(p, compra.quantity);
+  campoCompra.tamanho.value = pacotes ? p.packageQty : compra.quantity;
+  campoCompra.pacotes.value = pacotes || 1;
+  campoCompra.total.value = (compra.quantity * compra.unitValue).toFixed(2);
+  calcularCompra('total');
+  renderHistoricoInsumo();
+  modoEdicaoCompra(true);
+  avisoCompra('');
+  document.getElementById('compras').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function deletePurchase(id) {
+  const compra = state.purchases.find(c => c.id === id);
+  if (!compra) return;
+  const p = state.products.find(x => x.id === compra.productId);
+  if (!confirm(`Excluir a compra de ${p?.name || 'produto removido'} do dia ${dataBR(compra.date)}, ${formatMoney(compra.quantity * compra.unitValue)}?`)) return;
+  if (!await deletePurchaseFromDb(id)) return;
+  state.purchases = state.purchases.filter(c => c.id !== id);
+  if (currentPurchaseEditId === id) resetPurchaseForm();
+  renderAll();
+}
+
+function atualizarFiltrosCompras() {
+  const mesEl = document.getElementById('comprasFiltroMes');
+  const insEl = document.getElementById('comprasFiltroInsumo');
+  const meses = [...new Set(state.purchases.map(c => (c.date || '').substring(0, 7)).filter(Boolean))].sort().reverse();
+  let mes = mesEl.value;
+  if (!comprasFiltroIniciado && meses.length) { mes = meses[0]; comprasFiltroIniciado = true; }
+  mesEl.innerHTML = '<option value="">Todos os meses</option>' +
+    meses.map(m => `<option value="${m}">${MESES_NOME[Number(m.substring(5)) - 1]} de ${m.substring(0, 4)}</option>`).join('');
+  mesEl.value = meses.includes(mes) ? mes : '';
+
+  const insumo = insEl.value;
+  const comprados = new Set(state.purchases.map(c => c.productId));
+  insEl.innerHTML = '<option value="">Todos os insumos</option>' + state.products
+    .filter(p => comprados.has(p.id))
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+    .map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  insEl.value = [...insEl.options].some(o => o.value === insumo) ? insumo : '';
+
+  [['locaisCompra', 'location'], ['compradoresCompra', 'buyer']].forEach(([id, campo]) => {
+    const unicos = new Map(state.purchases.filter(c => c[campo]?.trim()).map(c => [semAcento(c[campo].trim()), c[campo].trim()]));
+    document.getElementById(id).innerHTML = [...unicos.values()]
+      .sort((a, b) => a.localeCompare(b, 'pt-BR')).map(v => `<option value="${esc(v)}"></option>`).join('');
+  });
+  return { mes: mesEl.value, insumo: insEl.value };
+}
+
+function renderPurchases() {
+  const filtro = atualizarFiltrosCompras();
+  const lista = state.purchases
+    .filter(c => (!filtro.mes || (c.date || '').startsWith(filtro.mes)) && (!filtro.insumo || c.productId === filtro.insumo))
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  document.getElementById('comprasResumo').innerHTML =
+    `${lista.length} ${lista.length === 1 ? 'item' : 'itens'} · total <b>${formatMoney(lista.reduce((s, c) => s + c.quantity * c.unitValue, 0))}</b>`;
+  elements.purchasesTable.innerHTML = lista.length ? '' : '<tr><td colspan="8" style="color:var(--muted)">Nenhuma compra neste filtro.</td></tr>';
+  lista.forEach(compra => {
+    const p = state.products.find(x => x.id === compra.productId);
+    const pacotes = p?.packageQty > 1 ? pacotesExatos(p, compra.quantity) : 0;
+    const row = document.createElement('tr');
+    row.innerHTML = `
+      <td>${dataBR(compra.date)}</td>
+      <td>${esc(p ? p.name : 'Produto removido')}</td>
+      <td>${fmtQtd(compra.quantity, p?.unit)}${pacotes ? `<small class="fx-origem">${pacotes} × ${fmtQtd(p.packageQty, p.unit)}</small>` : ''}</td>
+      <td>${precoPorMedida(compra.unitValue, p?.unit)}${compraForaDoPadrao(p, compra.unitValue) ? '<small class="cp-conferir" title="Muito diferente do preço do cadastro. Não entra no preço médio.">⚠ conferir</small>' : ''}</td>
+      <td><b>${formatMoney(compra.quantity * compra.unitValue)}</b></td>
+      <td>${esc(compra.location) || '—'}</td>
+      <td>${esc(compra.buyer) || '—'}</td>
+      <td class="no-print">
+        <button type="button" class="btn-secondary edit-purchase-btn">Editar</button>
+        <button type="button" class="btn-secondary delete-purchase-btn">Excluir</button>
+      </td>`;
+    row.querySelector('.edit-purchase-btn').addEventListener('click', () => startPurchaseEdit(compra.id));
+    row.querySelector('.delete-purchase-btn').addEventListener('click', () => deletePurchase(compra.id));
+    elements.purchasesTable.appendChild(row);
+  });
+}
+
+function iniciarCompras() {
+  campoCompra.data.value = hojeLocal();
+  elements.purchaseForm.addEventListener('submit', addPurchase);
+  elements.purchaseProduct.addEventListener('change', escolherInsumoCompra);
+  ['tamanho', 'pacotes', 'preco', 'total'].forEach(c => campoCompra[c].addEventListener('input', () => calcularCompra(c)));
+  campoCompra.data.addEventListener('change', mostrarResumoCompra);
+  document.getElementById('salvarCompraBtn').addEventListener('click', salvarCarrinho);
+  document.getElementById('cancelPurchaseEditBtn').addEventListener('click', resetPurchaseForm);
+  document.getElementById('comprasFiltroMes').addEventListener('change', renderPurchases);
+  document.getElementById('comprasFiltroInsumo').addEventListener('change', renderPurchases);
+  window.addEventListener('beforeunload', e => { if (carrinhoCompra.length) e.preventDefault(); });
+  resetPurchaseForm();
 }
 
 async function addSale(event) {
@@ -2434,13 +2716,17 @@ function handleBarcodeDetected(barcode) {
   if (!resultEl) return;
   resultEl.style.display = 'block';
 
-  if (product) {
+  if (product && product.type !== 'insumo') {
+    resultEl.className = 'scan-result scan-error';
+    resultEl.innerHTML = `<strong>${esc(product.name)}</strong> não está cadastrado como insumo.`;
+  } else if (product) {
+    if (currentPurchaseEditId) resetPurchaseForm();
     elements.purchaseProduct.value = product.id;
-    const pkg = product.packageQty && product.packageQty > 0 ? product.packageQty : 1;
-    elements.purchaseUnitValue.value = ((product.unitPrice || 0) / pkg).toFixed(4);
+    escolherInsumoCompra();
     resultEl.className = 'scan-result scan-ok';
-    resultEl.innerHTML = `✓ <strong>${product.name}</strong> encontrado — preencha a quantidade e confirme.`;
-    document.getElementById('purchaseQuantity').focus();
+    resultEl.innerHTML = `✓ <strong>${esc(product.name)}</strong> encontrado. Informe quantos pacotes e confira o preço.`;
+    campoCompra.pacotes.focus();
+    campoCompra.pacotes.select();
   } else {
     resultEl.className = 'scan-result scan-error';
     resultEl.innerHTML = `Código lido: <strong>${code}</strong> — não encontrado nos produtos cadastrados.<br>
@@ -3320,26 +3606,7 @@ async function initialize() {
     document.getElementById('recipeMargemDesejada').addEventListener('input', updateRecipeTotals);
     document.getElementById('recipeTaxas').addEventListener('input', updateRecipeTotals);
     document.getElementById('productType').addEventListener('change', ajustarFormProduto);
-    elements.purchaseForm.addEventListener('submit', addPurchase);
-    elements.purchaseProduct.addEventListener('change', () => {
-      const product = state.products.find(p => p.id === elements.purchaseProduct.value);
-      const uvEl = document.getElementById('purchaseUnitValue');
-      if (product && uvEl) {
-        const pkg = product.packageQty && product.packageQty > 0 ? product.packageQty : 1;
-        uvEl.value = (product.unitPrice / pkg).toFixed(4);
-      } else if (uvEl) {
-        uvEl.value = '';
-      }
-      updatePurchaseTotalDisplay();
-    });
-    const updatePurchaseTotalDisplay = () => {
-      const qty = parseFloat(document.getElementById('purchaseQuantity')?.value) || 0;
-      const uv  = parseFloat(document.getElementById('purchaseUnitValue')?.value) || 0;
-      const totalEl = document.getElementById('purchaseTotalDisplay');
-      if (totalEl) totalEl.value = formatMoney(qty * uv);
-    };
-    document.getElementById('purchaseQuantity')?.addEventListener('input', updatePurchaseTotalDisplay);
-    document.getElementById('purchaseUnitValue')?.addEventListener('input', updatePurchaseTotalDisplay);
+    iniciarCompras();
     elements.salesForm.addEventListener('submit', addSale);
     if (elements.clientForm) {
       elements.clientForm.addEventListener('submit', addClient);
@@ -3491,6 +3758,7 @@ async function initialize() {
 
 (async () => {
   supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  tornarPesquisavel(elements.purchaseProduct, 'Digite o nome do insumo');
   tornarPesquisavel(elements.saleClient, 'Digite o nome do cliente');
   tornarPesquisavel(elements.saleProduct, 'Digite o nome do produto');
   document.getElementById('loginForm').addEventListener('submit', handleLogin);

@@ -8,7 +8,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>Brownie do KBBSA - Sistema de Controle</title>
-  <link rel="stylesheet" href="styles.css?v=26" />
+  <link rel="stylesheet" href="styles.css?v=27" />
 </head>
 <body>
 
@@ -317,7 +317,7 @@
     <section id="compras" class="card-section">
       <h2>Compras de insumos</h2>
 
-      <div class="barcode-section">
+      <div class="barcode-section no-print">
         <div class="barcode-row">
           <div class="barcode-field-wrap">
             <span class="barcode-icon">▦</span>
@@ -332,58 +332,54 @@
         <div id="scanResult" class="scan-result" style="display:none"></div>
       </div>
 
-      <form id="purchaseForm" class="form-grid">
-        <div>
-          <label for="purchaseDate">Data</label>
-          <input id="purchaseDate" name="purchaseDate" type="date" required />
+      <form id="purchaseForm" class="no-print" novalidate>
+        <div class="form-grid">
+          <div><label for="purchaseDate">Data</label><input id="purchaseDate" type="date" /></div>
+          <div><label for="purchaseLocation">Local da compra</label><input id="purchaseLocation" type="text" list="locaisCompra" autocomplete="off" placeholder="Ex: nome do mercado" /></div>
+          <div><label for="purchaseBuyer">Comprador</label><input id="purchaseBuyer" type="text" list="compradoresCompra" autocomplete="off" placeholder="Nome do comprador" /></div>
         </div>
-        <div>
-          <label for="purchaseProduct">Insumo</label>
-          <select id="purchaseProduct" name="purchaseProduct" required></select>
-        </div>
-        <div>
-          <label for="purchaseQuantity">Quantidade comprada</label>
-          <input id="purchaseQuantity" name="purchaseQuantity" type="number" step="0.001" min="0.001" placeholder="Ex: 800" required />
-        </div>
-        <div>
-          <label for="purchaseUnitValue">Valor por unidade (R$) <span class="field-hint">preço ÷ embalagem</span></label>
-          <input id="purchaseUnitValue" name="purchaseUnitValue" type="number" step="0.0001" min="0" required />
-        </div>
-        <div>
-          <label for="purchaseTotalDisplay">Total (R$)</label>
-          <input id="purchaseTotalDisplay" type="text" readonly class="input-readonly" placeholder="R$ 0,00" />
-        </div>
-        <div>
-          <label for="purchaseLocation">Local da compra</label>
-          <input id="purchaseLocation" name="purchaseLocation" type="text" />
-        </div>
-        <div>
-          <label for="purchaseBuyer">Comprador</label>
-          <input id="purchaseBuyer" name="purchaseBuyer" type="text" placeholder="Nome do comprador" />
-        </div>
-        <div class="form-actions">
-          <button type="submit" class="btn-primary">Registrar compra</button>
+        <datalist id="locaisCompra"></datalist>
+        <datalist id="compradoresCompra"></datalist>
+        <div class="cp-item">
+          <div class="form-grid cp-campos">
+            <div class="cp-insumo"><label for="purchaseProduct">Insumo</label><select id="purchaseProduct"></select></div>
+            <div><label for="purchasePackSize">Tamanho do pacote <span id="purchasePackUnit"></span></label><input id="purchasePackSize" type="number" step="any" min="0" /></div>
+            <div><label for="purchasePacks">Quantos pacotes</label><input id="purchasePacks" type="number" step="any" min="0" /></div>
+            <div><label for="purchasePackPrice">Preço de cada (R$)</label><input id="purchasePackPrice" type="number" step="any" min="0" /></div>
+            <div><label for="purchaseTotal">Total pago (R$)</label><input id="purchaseTotal" type="number" step="any" min="0" /></div>
+          </div>
+          <div id="compraResumo" class="cp-resumo" aria-live="polite"></div>
+          <div class="fx-acoes">
+            <button type="submit" id="purchaseSubmitBtn" class="btn-secondary">+ Adicionar outro item</button>
+            <button type="button" id="salvarCompraBtn" class="btn-primary">Salvar compra</button>
+            <button type="button" id="cancelPurchaseEditBtn" class="btn-secondary" style="display:none">Cancelar edição</button>
+          </div>
+          <div id="carrinhoCompra" class="cp-historico" style="display:none">
+            <div class="fx-cab"><h4>🛒 Itens desta compra (ainda não salvos)</h4><span class="fx-sub">Total <b id="carrinhoTotal"></b></span></div>
+            <div class="fx-rolagem">
+              <table id="carrinhoTable">
+                <thead><tr><th>Insumo</th><th>Pacotes</th><th>Quantidade</th><th>Preço do pacote</th><th>Total</th><th></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div id="compraHistorico" class="cp-historico" style="display:none"></div>
         </div>
       </form>
+      <p id="compraAviso" class="fx-bom no-print" role="status"></p>
 
       <div class="list-card">
         <div class="list-card-header">
           <h3>Compras registradas</h3>
           <button type="button" class="btn-pdf" onclick="exportPDF('compras')">📄 Exportar Compras em PDF</button>
         </div>
+        <div class="fx-parametros">
+          <select id="comprasFiltroMes" aria-label="Mês"></select>
+          <select id="comprasFiltroInsumo" aria-label="Insumo"></select>
+          <span id="comprasResumo"></span>
+        </div>
         <table id="purchasesTable">
-          <thead>
-            <tr>
-              <th>Data</th>
-              <th>Comprador</th>
-              <th>Insumo</th>
-              <th>Qtd</th>
-              <th>Valor unit.</th>
-              <th>Total</th>
-              <th>Local</th>
-              <th>Ações</th>
-            </tr>
-          </thead>
+          <thead><tr><th>Data</th><th>Insumo</th><th>Quantidade</th><th>Preço</th><th>Total</th><th>Local</th><th>Comprador</th><th class="no-print">Ações</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
@@ -994,7 +990,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <script src="app.js?v=26" defer></script>
+  <script src="app.js?v=27" defer></script>
 </body>
 </html>
 

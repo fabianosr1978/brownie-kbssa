@@ -55,7 +55,7 @@
   body.printing .print-target { visibility: visible !important; position: fixed; top: 0; left: 0; width: 100%; z-index: 9999; }
   body.printing .print-target * { visibility: visible !important; }
   /* Relatório de vendas pode ter várias páginas */
-  body.printing #relatorioVendas.print-target { position: absolute; }
+  body.printing #relatorioVendas.print-target, body.printing #compras.print-target { position: absolute; }
 
   /* Ocultar botões e ações dentro do alvo */
   .no-print, .btn-pdf, .btn-primary, .btn-secondary,
@@ -549,6 +549,22 @@ button, input, select { font: inherit; }
 .fx-tab .remove-ingredient-row { padding: 5px 9px; }
 .fx-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .fx-nota { font-size: 0.78rem; color: var(--muted); margin: 12px 0; }
+
+/* Compras */
+.cp-item { background: var(--surface-strong); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin: 14px 0; }
+.form-grid.cp-campos { grid-template-columns: 2fr repeat(4, 1fr); }
+.cp-resumo { margin-top: 12px; font-size: 0.9rem; line-height: 1.6; min-height: 1.6em; }
+.cp-resumo small { color: var(--muted); }
+.cp-historico { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
+.cp-historico h4 { margin: 0 0 6px; font-size: 0.88rem; }
+.cp-historico th, .cp-historico td { padding: 6px; }
+#compraAviso { margin: 10px 0; font-size: 0.9rem; }
+#compraAviso:empty { display: none; }
+#compras .fx-parametros { margin-bottom: 10px; font-size: 0.88rem; }
+#compras .fx-parametros select { padding: 7px 8px; border: 1px solid var(--border); border-radius: 8px; background: #fff; font-size: 0.85rem; }
+#purchasesTable td small { color: var(--muted); }
+#purchasesTable td small.cp-conferir { display: block; color: #9a5b00; }
+@media (max-width: 900px) { .form-grid.cp-campos { grid-template-columns: 1fr 1fr; } .cp-insumo { grid-column: 1 / -1; } }
 
 /* Tabelas */
 .list-card { overflow-x: auto; margin-bottom: 16px; }
