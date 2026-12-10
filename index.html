@@ -8,7 +8,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>Brownie do KBBSA - Sistema de Controle</title>
-  <link rel="stylesheet" href="styles.css?v=27" />
+  <link rel="stylesheet" href="styles.css?v=28" />
 </head>
 <body>
 
@@ -128,6 +128,10 @@
 
           <div class="list-card">
             <h3>Produtos cadastrados</h3>
+            <div class="busca-tabela no-print">
+              <input id="buscaProdutos" type="search" autocomplete="off" placeholder="🔍 Buscar produto pelo nome" aria-label="Buscar em Produtos cadastrados" />
+              <span id="buscaProdutosInfo" role="status"></span>
+            </div>
             <table id="productsTable">
               <thead>
                 <tr>
@@ -296,6 +300,10 @@
           </div>
           <div class="list-card">
             <h3>Fichas técnicas cadastradas</h3>
+            <div class="busca-tabela no-print">
+              <input id="buscaFichas" type="search" autocomplete="off" placeholder="🔍 Buscar produto pelo nome" aria-label="Buscar em Fichas técnicas cadastradas" />
+              <span id="buscaFichasInfo" role="status"></span>
+            </div>
             <table id="recipeProductsTable">
               <thead>
                 <tr><th>Produto</th><th>Custo unit.</th><th>Margem desejada</th><th>Preço sugerido</th><th>Preço atual</th><th>Lucro/un.</th><th>Margem real</th><th>Ações</th></tr>
@@ -990,7 +998,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <script src="app.js?v=28" defer></script>
+  <script src="app.js?v=29" defer></script>
 </body>
 </html>
 

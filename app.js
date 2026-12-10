@@ -378,6 +378,26 @@ function renderSales() {
 // Transforma um <select> em campo onde se digita e a lista vai filtrando (sem acento, em qualquer parte do nome).
 // O <select> continua no formulário (escondido) guardando o valor, então o resto do sistema não muda.
 const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+// Campo de busca em cima de uma tabela: esconde as linhas cujo nome não tem todas as palavras digitadas.
+function buscaNaTabela(inputId, tbody, colunaNome) {
+  const input = document.getElementById(inputId), aviso = document.getElementById(inputId + 'Info');
+  const filtrar = () => {
+    const palavras = semAcento(input.value).split(/\s+/).filter(Boolean);
+    const linhas = [...tbody.rows];
+    let achados = 0;
+    linhas.forEach(tr => {
+      const nome = semAcento(tr.cells[colunaNome]?.textContent);
+      const mostra = palavras.every(p => nome.includes(p));
+      tr.style.display = mostra ? '' : 'none';
+      if (mostra) achados++;
+    });
+    aviso.textContent = !palavras.length ? '' : achados ? `${achados} de ${linhas.length}` : 'Nenhum produto encontrado';
+  };
+  input.addEventListener('input', filtrar);
+  input.addEventListener('keydown', e => { if (e.key === 'Escape') { input.value = ''; filtrar(); } });
+  // a tabela é refeita ao salvar ou atualizar: a busca continua valendo
+  new MutationObserver(filtrar).observe(tbody, { childList: true });
+}
 function tornarPesquisavel(select, placeholder) {
   if (!select || select.dataset.pesquisavel) return;
   select.dataset.pesquisavel = '1';
@@ -3763,6 +3783,8 @@ async function initialize() {
 
 (async () => {
   supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  buscaNaTabela('buscaFichas', elements.recipeProductsTable, 0);
+  buscaNaTabela('buscaProdutos', elements.productsTable, 1);
   tornarPesquisavel(elements.purchaseProduct, 'Digite o nome do insumo');
   tornarPesquisavel(elements.saleClient, 'Digite o nome do cliente');
   tornarPesquisavel(elements.saleProduct, 'Digite o nome do produto');
